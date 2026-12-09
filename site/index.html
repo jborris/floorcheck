@@ -484,7 +484,7 @@ const VIEWS={
   crowd:t=>[[Math.sin(t*.12)*1.2,2.6,-4.3],[Math.sin(t*.1)*2,1.2,5]],
   dj:t=>[[Math.sin(t*.15)*.8,2.4,-3.2],[0,2.2,-6.3]],
   side:t=>[[6.6,2.9+Math.sin(t*.2)*.2,-5+Math.sin(t*.1)],[-1,1.7,-4]],
-  drone:t=>{const a=t*.05;return[[Math.sin(a)*12,7.5,2+Math.cos(a)*9],[0,1.4,-2]]}
+  drone:t=>{const a=t*.05;return[[Math.sin(a)*8.6,7.5,2+Math.cos(a)*8.5],[0,1.4,-2]]}  // stays inside the walls (x ±9.85)
 };
 let view=store.get('view','drone');if(!VIEWS[view])view='drone';
 $('#views').innerHTML=VK.map((v,i)=>`<button data-v="${v}" aria-pressed="${v===view}">${VL[v]}</button>`).join('');
@@ -495,8 +495,9 @@ $('#views').onclick=e=>{const b=e.target.closest('button');if(b)setView(b.datase
 const QS={auto:{pr:1.5,n:220,lasers:1,cap:0},smooth:{pr:1,n:140,lasers:0,cap:0},max:{pr:2,n:260,lasers:1,cap:0},battery:{pr:.75,n:90,lasers:0,cap:1}};
 let Q={},crowdN=220;
 const ledC=document.createElement('canvas');ledC.width=512;ledC.height=256;const ledX=ledC.getContext('2d'),ledS={h0:120};
-let R=null,S3,cam,hemi,tex,plats,mixLeds,strip,djHead,armL,armR,beams,lasers,pls,cones,body,head,arms,P=[];
-const D3=window.THREE?new THREE.Object3D():null;
+const cdjC=document.createElement('canvas');cdjC.width=256;cdjC.height=128;const cdjX=cdjC.getContext('2d'),wv=new Float32Array(96);let cdjT=0;
+const DJH=1.64;
+let R=null,S3,cam,hemi,tex,cdjTex,plats,playLeds,mixLeds,strip,djHead,armL,armR,beams,lasers,pls,cones,crowd,rig,P=[];
 try{if(!window.THREE)throw 0;R=new THREE.WebGLRenderer({canvas:$('#club'),antialias:true,powerPreference:'high-performance'})}catch(e){R=null;$('#empty p').textContent='3D isn’t available in this browser, but calls, the timeline, visuals and reports still work.'}
 if(R){
   S3=new THREE.Scene();S3.background=new THREE.Color(0x07040a);S3.fog=new THREE.FogExp2(0x0b0612,.035);
@@ -510,19 +511,44 @@ if(R){
   box(12,.8,4.6,std(0x1d1622),0,.4,-6.8);
   box(4,.95,1.1,std(0x0f0c13,{metalness:.4}),0,1.275,-5.6);
   strip=box(4.02,.1,.02,basic(0x47c2b1),0,1.1,-5.04);
-  plats=[-1.15,1.15].map(x=>{box(.95,.06,.9,std(0x222026,{metalness:.6}),x,1.78,-5.6);const g=new THREE.Group();g.position.set(x,1.83,-5.6);
-    g.add(new THREE.Mesh(new THREE.CylinderGeometry(.36,.36,.03,32),std(0x111111,{roughness:.4})));const mk=new THREE.Mesh(new THREE.BoxGeometry(.3,.032,.03),basic(0xffffff));mk.position.x=.15;g.add(mk);
-    g.add(new THREE.Mesh(new THREE.CylinderGeometry(.1,.1,.035,16),basic(0xff4d5e)));S3.add(g);return g});
-  box(.75,.07,.85,std(0x26232b,{metalness:.5}),0,1.785,-5.6);
-  mixLeds=[-.2,.2].map(x=>box(.05,.02,.4,basic(0x47c2b1),x,1.83,-5.6));
-  const dj=new THREE.Group();dj.position.set(0,.8,-6.35);S3.add(dj);const djM=std(0x2b2431);
-  const legs=new THREE.Mesh(new THREE.CylinderGeometry(.24,.22,.9,10),std(0x1a1720));legs.position.y=.45;dj.add(legs);
-  const torso=new THREE.Mesh(new THREE.CylinderGeometry(.27,.3,.9,12),djM);torso.position.y=1.35;dj.add(torso);
-  djHead=new THREE.Group();djHead.position.y=2.0;dj.add(djHead);
-  djHead.add(new THREE.Mesh(new THREE.SphereGeometry(.19,16,12),std(0xc68642)));
-  const hp=new THREE.Mesh(new THREE.TorusGeometry(.21,.03,8,24,Math.PI),std(0x111111));hp.position.y=.02;djHead.add(hp);
-  const armG=new THREE.BoxGeometry(.1,.85,.1);armG.translate(0,-.42,0);
-  [armL,armR]=[-.34,.34].map(x=>{const g=new THREE.Group();g.position.set(x,1.72,0);g.add(new THREE.Mesh(armG,djM));dj.add(g);return g});
+  // two CDJ-style media players and a two-channel mixer; the booth top is y 1.75 and the DJ stands on the -z side
+  cdjTex=new THREE.CanvasTexture(cdjC);
+  const metal=std(0x18171b,{metalness:.5,roughness:.45}),plate=std(0x2a292f,{metalness:.55,roughness:.35}),silver=std(0xa4a4ac,{metalness:.9,roughness:.25}),rubber=std(0x0a0a0c,{roughness:.55});
+  const cyl=(r,h,m,x,y,z,p,seg=28)=>{const c=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,seg),m);c.position.set(x,y,z);p.add(c);return c};
+  plats=[];playLeds=[];
+  [-.62,.62].forEach(dx=>{
+    const g=new THREE.Group();g.position.set(dx,1.75,-5.6);S3.add(g);
+    box(.5,.11,.64,metal,0,.055,0,g);box(.48,.012,.62,plate,0,.116,0,g);
+    const hs=box(.4,.07,.14,metal,0,.15,.22,g);hs.rotation.x=-.4;                       // screen housing, tilted toward the DJ
+    const sc=new THREE.Mesh(new THREE.PlaneGeometry(.31,.155),new THREE.MeshBasicMaterial({map:cdjTex}));sc.position.set(0,.183,.206);sc.rotation.x=-Math.PI/2-.4;g.add(sc);
+    [0x47c2b1,0xff4d5e,0xffb547,0x8a6cff].forEach((c,i)=>box(.06,.012,.028,basic(c),-.135+i*.09,.127,.13,g));   // hot cues
+    cyl(.178,.03,silver,0,.13,-.07,g);cyl(.158,.034,rubber,0,.134,-.07,g);cyl(.052,.036,basic(0x0b2a4a),0,.135,-.07,g);   // jog wheel
+    const ind=new THREE.Group();ind.position.set(0,.154,-.07);const mk=new THREE.Mesh(new THREE.BoxGeometry(.04,.004,.008),basic(0xffffff));mk.position.x=.024;ind.add(mk);g.add(ind);plats.push(ind);
+    cyl(.03,.02,basic(0xffb547),.19,.127,-.2,g,16);playLeds.push(cyl(.03,.02,basic(0x47d16a),.19,.127,-.27,g,16));   // cue, play
+    box(.014,.006,.24,rubber,-.2,.124,-.1,g);box(.05,.026,.03,silver,-.2,.135,-.05,g);   // tempo fader
+  });
+  const mx=new THREE.Group();mx.position.set(0,1.75,-5.6);S3.add(mx);
+  box(.44,.11,.64,metal,0,.055,0,mx);box(.42,.012,.62,plate,0,.116,0,mx);
+  [-.11,.11].forEach(cx=>{[.24,.16,.08,0].forEach(z=>{cyl(.022,.03,rubber,cx,.135,z,mx,14);box(.004,.032,.016,basic(0xffffff),cx,.137,z-.01,mx)});
+    box(.012,.006,.16,rubber,cx,.124,-.16,mx);box(.044,.026,.026,silver,cx,.137,-.12,mx)});   // EQ knobs, channel fader
+  box(.16,.006,.012,rubber,0,.124,-.28,mx);box(.026,.026,.044,silver,0,.137,-.28,mx);     // crossfader
+  const mG=new THREE.BoxGeometry(.016,.008,.2);mG.translate(0,0,.1);
+  mixLeds=[-.025,.025].map(x=>{const m=new THREE.Mesh(mG,basic(0x47c2b1));m.position.set(x,.126,-.08);mx.add(m);return m});
+  // body parts shared by the DJ and the crowd (units are metres; feet at y 0, hips at .84)
+  const legG=new THREE.CylinderGeometry(.075,.055,.84,8);legG.translate(0,-.42,0);
+  const torsoG=new THREE.LatheGeometry([[0,0],[.17,0],[.18,.06],[.155,.22],[.17,.36],[.2,.5],[.205,.56],[.17,.61],[.075,.645],[.06,.7],[0,.7]].map(([r,y])=>new THREE.Vector2(r,y)),12);torsoG.scale(1,1,.7);
+  const headG=new THREE.SphereGeometry(.105,14,10);headG.scale(.9,1.12,1);
+  const hairG=new THREE.SphereGeometry(.11,14,8,0,Math.PI*2,0,Math.PI*.55);hairG.scale(.93,1.12,1.03);hairG.rotateX(.35);hairG.translate(0,.012,0);
+  const armG=new THREE.CylinderGeometry(.05,.038,.58,8);armG.translate(0,-.29,0);
+  const handG=new THREE.SphereGeometry(.045,8,6);
+  const djShirt=std(0x2b2431),djSkin=std(0xc68642);
+  const dj=new THREE.Group();dj.position.set(0,.8,-6.35);S3.add(dj);
+  [-.09,.09].forEach(x=>{const l=new THREE.Mesh(legG,std(0x15141a));l.position.set(x,.84,0);dj.add(l)});
+  const djT=new THREE.Mesh(torsoG,djShirt);djT.position.y=.84;djT.scale.set(1.05,1,1.05);dj.add(djT);
+  djHead=new THREE.Group();djHead.position.y=DJH;dj.add(djHead);
+  djHead.add(new THREE.Mesh(headG,djSkin));const dh=new THREE.Mesh(hairG,std(0x1a1210,{roughness:.9}));dh.rotation.x=-.7;djHead.add(dh);
+  const hp=new THREE.Mesh(new THREE.TorusGeometry(.128,.022,8,24,Math.PI),std(0x111111));hp.position.y=.01;djHead.add(hp);
+  [armL,armR]=[-1,1].map(s=>{const g=new THREE.Group();g.position.set(s*.25,1.4,0);const h=new THREE.Mesh(handG,djSkin);h.position.y=-.6;g.add(new THREE.Mesh(armG,djShirt),h);dj.add(g);return g});
   cones=[];[-5.4,5.4].forEach(x=>{box(1.3,2.4,1.1,std(0x0c0a0e),x,2,-6.2);[2.6,1.5].forEach(y=>{const c=new THREE.Mesh(new THREE.CircleGeometry(.4,24),std(0x1f1b24,{roughness:.9}));c.position.set(x,y,-5.64);S3.add(c);cones.push(c)})});
   const tm=std(0x333038,{metalness:.8,roughness:.4});[-3,3].forEach(z=>box(16,.15,.15,tm,0,7,z));
   tex=new THREE.CanvasTexture(ledC);const led=new THREE.Mesh(new THREE.PlaneGeometry(13,6.5),new THREE.MeshBasicMaterial({map:tex}));led.position.set(0,4.6,-9.0);S3.add(led);
@@ -534,13 +560,25 @@ if(R){
   const wash=new THREE.PointLight(0xffd9c0,.9,10,1.5);wash.position.set(0,4.5,-3.6);S3.add(wash);
   // crowd
   let tries=0;while(P.length<260&&tries<9000){tries++;const x=(Math.random()*2-1)*7.6,z=-3.3+Math.random()*12;if(P.some(q=>(q.x-x)**2+(q.z-z)**2<.36))continue;
-    P.push({x,z,s:.88+Math.random()*.24,amp:.6+Math.random()*.6,thr:.42+Math.random()*.45,ph:Math.random()*6.28,off:(Math.random()-.5)*.16})}
+    P.push({x,z,s:.9+Math.random()*.2,w:.88+Math.random()*.28,ry:(Math.random()-.5)*.7,one:Math.random()<.35,amp:.6+Math.random()*.6,thr:.42+Math.random()*.45,ph:Math.random()*6.28,off:(Math.random()-.5)*.16})}
   P.sort((a,b)=>a.z-b.z);
-  const bodyG=new THREE.CylinderGeometry(.2,.25,1.1,8),headG=new THREE.SphereGeometry(.15,10,8),armG2=new THREE.BoxGeometry(.07,.55,.07);armG2.translate(0,.275,0);
-  body=new THREE.InstancedMesh(bodyG,std(0xffffff,{roughness:.8}),P.length);head=new THREE.InstancedMesh(headG,std(0xffffff,{roughness:.6}),P.length);arms=new THREE.InstancedMesh(armG2,std(0xffffff,{roughness:.8}),P.length*2);
-  const cloth=['#2a2230','#3b3346','#4a3b2f','#1f2a38','#5a2a3a','#e8e2d8','#2f4a44','#6b5b95','#8a2f3c'],skin=['#8d5524','#c68642','#e0ac69','#f1c27d','#ffdbac','#5c3a21'],col=new THREE.Color();
-  P.forEach((p,i)=>{body.setColorAt(i,col.set(cloth[i%cloth.length]));head.setColorAt(i,col.set(skin[(i*7)%skin.length]));arms.setColorAt(2*i,col.set(skin[(i*7)%skin.length]));arms.setColorAt(2*i+1,col)});
-  [body,head,arms].forEach(m=>{m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);S3.add(m)});
+  // r128 culls an InstancedMesh by its base geometry at the origin, which drops the whole crowd at some camera angles: never cull
+  const N=P.length,mk=(g,n,r=.8)=>{const m=new THREE.InstancedMesh(g,std(0xffffff,{roughness:r}),n);m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.frustumCulled=false;S3.add(m);return m};
+  crowd={torso:mk(torsoG,N),head:mk(headG,N,.6),hair:mk(hairG,N,.95),leg:mk(legG,2*N),arm:mk(armG,2*N),hand:mk(handG,2*N,.6)};
+  const pick=a=>a[Math.random()*a.length|0],col=new THREE.Color();
+  const tops=['#2a2230','#3b3346','#4a3b2f','#1f2a38','#5a2a3a','#e8e2d8','#2f4a44','#6b5b95','#8a2f3c','#111114','#c9c4bc','#3d5a80'],
+    pants=['#1c2230','#22252b','#3a3f4a','#2b3a55','#4a4136','#111114','#5b5448'],
+    skin=['#8d5524','#c68642','#e0ac69','#f1c27d','#ffdbac','#5c3a21','#a86b3c'],
+    hairC=['#1a1210','#2b1d14','#5a3a22','#8a6a3a','#c9a35a','#3a3a3a','#141414','#7a2e2e'];
+  P.forEach((q,i)=>{const sk=pick(skin),tp=pick(tops),pa=pick(pants),ac=Math.random()<.45?sk:tp;
+    crowd.torso.setColorAt(i,col.set(tp));crowd.head.setColorAt(i,col.set(sk));crowd.hair.setColorAt(i,col.set(pick(hairC)));
+    for(const k of[0,1]){crowd.leg.setColorAt(2*i+k,col.set(pa));crowd.arm.setColorAt(2*i+k,col.set(ac));crowd.hand.setColorAt(2*i+k,col.set(sk))}});
+  // one rig of empty objects is posed per person and its world matrices copied into the instanced parts
+  const O=()=>new THREE.Object3D();
+  rig={root:O(),hips:O(),chest:O(),torso:O(),head:O(),legs:[O(),O()],arms:[O(),O()],hands:[O(),O()]};
+  rig.root.add(rig.hips);rig.hips.add(rig.chest,...rig.legs);rig.chest.add(rig.torso,rig.head,...rig.arms);
+  rig.legs.forEach((l,k)=>l.position.x=k?.09:-.09);rig.head.position.y=.8;
+  rig.arms.forEach((a,k)=>{a.rotation.order='YXZ';a.add(rig.hands[k]);rig.hands[k].position.y=-.6});
 }
 const stage=$('#stage');
 function doResize(){if(!R)return;const r=$('#club').getBoundingClientRect();R.setSize(r.width,r.height,false);cam.aspect=r.width/Math.max(1,r.height);cam.updateProjectionMatrix()}
@@ -550,6 +588,16 @@ $('#qual').value=store.get('qual','auto');if(!QS[$('#qual').value])$('#qual').va
 $('#qual').onchange=e=>setQ(e.target.value);
 
 const tv=window.THREE?[new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3(0,7,14),new THREE.Vector3(0,1.5,-3)]:[];
+function drawCDJ(playing){   // player screen: scrolling waveform, BPM, track overview
+  const x=cdjX;wv.copyWithin(0,1);wv[95]=playing?clamp(band(A.f,1,24)*1.25*(.6+club.E*.6)):0;
+  x.fillStyle='#030a14';x.fillRect(0,0,256,128);
+  x.fillStyle='#8fc8ff';x.font='bold 15px Archivo, sans-serif';x.textAlign='left';x.fillText(playing?(liveOn?'LIVE IN':'PLAYING'):'NO DISC',10,20);
+  x.textAlign='right';x.fillText((playing&&rt.bpm?rt.bpm.toFixed(1):'--.-')+' BPM',246,20);
+  for(let i=0;i<96;i++){const h=wv[i]*34,px=8+i*2.5;x.fillStyle='#2f8cff';x.fillRect(px,64-h,2,h*2+1);x.fillStyle='#e8f4ff';x.fillRect(px,64-h*.45,2,h*.9+1)}
+  x.fillStyle='#ff4d5e';x.fillRect(247,30,2,68);
+  const pr=fileDur&&!liveOn?clamp(audio.currentTime/fileDur):0;
+  x.fillStyle='#16324f';x.fillRect(8,106,240,12);x.fillStyle='#2f8cff';x.fillRect(8,106,240*pr,12);x.fillStyle='#fff';x.fillRect(8+240*pr,102,2,20);
+}
 function upd3D(dt,t,playing){
   if(!R)return;
   const E=club.E,fl=club.fl;
@@ -557,8 +605,10 @@ function upd3D(dt,t,playing){
   const[p,l]=VIEWS[view](t),k=1-Math.exp(-dt*1.8);tv[2].lerp(tv[0].set(...p),k);tv[3].lerp(tv[1].set(...l),k);cam.position.copy(tv[2]);cam.lookAt(tv[3]);
   if(playing)plats.forEach(g=>g.rotation.y-=dt*3.49);
   strip.material.color.setHSL(.48+.5*E,.8,.5+fl*.15);
-  mixLeds.forEach((m,i)=>m.scale.z=.2+clamp(E+fl*.3*(i?1:.8)));
-  djHead.position.y=2-Math.sin(club.ph*Math.PI)*.05*(.4+E);
+  mixLeds.forEach((m,i)=>{const v=playing?.15+clamp(E+fl*.3*(i?1:.8)):.05;m.scale.z=v;m.material.color.setHex(v>1.05?0xff4d5e:v>.85?0xffb547:0x47d16a)});
+  playLeds.forEach(m=>m.material.color.setHex(playing||Math.sin(t*6)>0?0x47d16a:0x10301a));
+  if((cdjT+=dt)>.033){cdjT=0;drawCDJ(playing);cdjTex.needsUpdate=true}
+  djHead.position.y=DJH-Math.sin(club.ph*Math.PI)*.05*(.4+E);
   armL.rotation.x=-.95+Math.sin(t*7)*.06*E;
   armR.rotation.x=-.95-clamp(club.djHit+club.cheer*.8)*1.75;
   ledX.globalAlpha=1;drawVis(ledX,512,256,vStyle,A,ledS);tex.needsUpdate=true;
@@ -568,15 +618,26 @@ function upd3D(dt,t,playing){
   cones.forEach(c=>c.scale.setScalar(1+fl*.12*(.3+E)));
   const strobeOn=!RM&&club.strobe>.05&&Math.sin(t*50)>0;
   hemi.intensity=.35+fl*.2*E+(strobeOn?1.4*club.strobe:0);
-  const n=crowdN;
+  const n=crowdN,C=crowd,G=rig;
   for(let i=0;i<n;i++){
-    const q=P[i],hop=Math.sin(Math.PI*((club.ph+q.off+1)%1)),y=Math.max(0,hop)*(E**1.4*.34*q.amp+club.cheer*.25)*(1-club.wince*.7),sway=Math.sin(t*1.3+q.ph)*.05*(.3+E);
-    D3.position.set(q.x,.55*q.s+y,q.z);D3.rotation.set(-club.wince*.12,0,sway);D3.scale.set(1,q.s,1);D3.updateMatrix();body.setMatrixAt(i,D3.matrix);
-    D3.position.set(q.x+sway*.5,1.1*q.s+.17+y,q.z);D3.rotation.set(0,0,0);D3.scale.set(1,1,1);D3.updateMatrix();head.setMatrixAt(i,D3.matrix);
+    const q=P[i],hop=Math.max(0,Math.sin(Math.PI*((club.ph+q.off+1)%1))),y=hop*(E**1.4*.3*q.amp+club.cheer*.22)*(1-club.wince*.7),dip=.035*(.25+E)*(1-hop),sway=Math.sin(t*1.3+q.ph)*.05*(.3+E);
+    G.root.position.set(q.x,0,q.z);G.root.rotation.y=q.ry;G.root.scale.setScalar(q.s);
+    G.hips.position.y=.84+y-dip;
+    G.chest.rotation.set(club.wince*.18-.08*hop*E,0,sway);           // lean in on the beat, flinch back on clipping
+    G.torso.scale.set(q.w,1,q.w);
+    G.head.rotation.set(-.22*hop*(.3+E)-club.wince*.15,Math.sin(t*.4+q.ph)*.25,0);
     const u=clamp(clamp((E-q.thr)/.12)+club.cheer)*(1-club.wince);
-    for(const s of[-1,1]){D3.position.set(q.x+s*.2,.95*q.s+y,q.z);D3.rotation.set(0,0,-s*(.35+.25*Math.sin(t*3+q.ph)));D3.scale.set(1,u<.03?.001:u,1);D3.updateMatrix();arms.setMatrixAt(2*i+(s>0?1:0),D3.matrix)}
+    for(let k=0;k<2;k++){
+      const s=k?1:-1,a=G.arms[k],r=u*(q.one&&!k?.25:1);                 // some people only put one hand up
+      a.position.set(s*(.205*q.w+.03),.56,0);
+      a.rotation.set(.12+r*(.3+.2*hop),0,s*(.1+r*2.5+Math.sin(t*2+q.ph+k)*.05*(.3+E)));
+    }
+    G.root.updateMatrixWorld(true);
+    C.torso.setMatrixAt(i,G.torso.matrixWorld);C.head.setMatrixAt(i,G.head.matrixWorld);C.hair.setMatrixAt(i,G.head.matrixWorld);
+    for(let k=0;k<2;k++){C.leg.setMatrixAt(2*i+k,G.legs[k].matrixWorld);C.arm.setMatrixAt(2*i+k,G.arms[k].matrixWorld);C.hand.setMatrixAt(2*i+k,G.hands[k].matrixWorld)}
   }
-  body.count=head.count=n;arms.count=2*n;body.instanceMatrix.needsUpdate=head.instanceMatrix.needsUpdate=arms.instanceMatrix.needsUpdate=true;
+  for(const m of[C.torso,C.head,C.hair]){m.count=n;m.instanceMatrix.needsUpdate=true}
+  for(const m of[C.leg,C.arm,C.hand]){m.count=2*n;m.instanceMatrix.needsUpdate=true}
   R.render(S3,cam);
 }
 
