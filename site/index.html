@@ -160,10 +160,82 @@ const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const HOP=0.05, CD={clip:6,close:15,high:20,track:30,drop:16};
 const COL={clip:'#ff4d5e',high:'#ffb547',close:'#ffb547',track:'#ffb547',drop:'#47c2b1'};
 
-/* ---------- call detector: fed ~50 ms frames of peak, rms and bass rms ---------- */
+/* BeatTracker: tempo and beat phase from the last ~6 s of audio.
+   Feed mono samples with push(x, t0). Reads: bpm, conf (0..1), phaseAt(t) (0 on the beat). */
+class BeatTracker{
+  constructor(sr){
+    const N=1024,H=512;
+    Object.assign(this,{sr,N,H,dt:H/sr,buf:new Float32Array(N),fill:0,re:new Float32Array(N),im:new Float32Array(N),prev:new Float32Array(N/2),
+      win:Float32Array.from({length:N},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/N)),cs:new Float32Array(N/2),sn:new Float32Array(N/2),rev:new Uint16Array(N)});
+    for(let k=0;k<N/2;k++){this.cs[k]=Math.cos(2*Math.PI*k/N);this.sn[k]=Math.sin(2*Math.PI*k/N)}
+    const bits=Math.log2(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<bits;b++)r|=((i>>b)&1)<<(bits-1-b);this.rev[i]=r}
+    const bin=sr/N;this.kLo=[Math.max(1,Math.round(40/bin)),Math.round(300/bin)];this.kMid=[Math.round(1500/bin),Math.round(6000/bin)];
+    this.L=Math.round(6/this.dt);this.eT=new Float32Array(this.L);this.eP=new Float32Array(this.L);
+    this.n=0;this.tLast=0;this.bpm=0;this.conf=0;this.period=0;this.phase0=0;this.raw=0;this.hist=[];
+  }
+  reset(){this.fill=0;this.prev.fill(0);this.eT.fill(0);this.eP.fill(0);this.n=0;this.bpm=0;this.conf=0;this.period=0;this.hist=[]}
+  push(x,t0){
+    for(let i=0;i<x.length;i++){this.buf[this.fill++]=x[i];if(this.fill===this.N){this.frame(t0+(i+1)/this.sr);this.buf.copyWithin(0,this.H);this.fill=this.N-this.H}}
+  }
+  fft(){
+    const{re,im,N,rev,cs,sn}=this;
+    for(let i=0;i<N;i++){const j=rev[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+    for(let size=2;size<=N;size<<=1){const half=size>>1,step=N/size;
+      for(let i=0;i<N;i+=size)for(let k=0;k<half;k++){const a=i+k,b=a+half,c=cs[k*step],s=-sn[k*step],tr=re[b]*c-im[b]*s,ti=re[b]*s+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}
+  }
+  frame(t){
+    const{N,re,im,buf,win,prev,kLo,kMid}=this;
+    for(let i=0;i<N;i++){re[i]=buf[i]*win[i];im[i]=0}
+    this.fft();
+    let all=0,lo=0,mid=0;
+    for(let k=1;k<N/2;k++){const m=Math.log1p(300*Math.hypot(re[k],im[k])),d=m-prev[k];prev[k]=m;
+      if(d>0){all+=d;if(k>=kLo[0]&&k<kLo[1])lo+=d;else if(k>=kMid[0]&&k<kMid[1])mid+=d}}
+    const j=this.n%this.L;
+    this.eT[j]=all/(N/2);
+    // kick-like: rises in the low band and the click band at the same moment (a bass note or a hat alone scores low)
+    this.eP[j]=Math.sqrt((lo/(kLo[1]-kLo[0]))*(mid/(kMid[1]-kMid[0])))+.3*this.eT[j];
+    this.n++;this.tLast=t-N/(2*this.sr);
+    if(this.n%Math.round(.25/this.dt)===0)this.est();
+  }
+  est(){
+    const{L,dt}=this,n=Math.min(this.n,L);
+    if(n<L*.5){this.conf=0;return}
+    const e=new Float32Array(n),p=new Float32Array(n);
+    for(let i=0;i<n;i++){const j=(this.n-n+i)%L;e[i]=this.eT[j];p[i]=this.eP[j]}
+    let m=0;for(let i=0;i<n;i++)m+=e[i];m/=n;let r0=0;for(let i=0;i<n;i++){e[i]-=m;r0+=e[i]*e[i]}
+    if(r0<1e-9){this.conf=this.raw=0;return}
+    const lMin=Math.floor(60/180/dt),lMax=Math.ceil(60/80/dt),r=new Float32Array(2*lMax+3);
+    for(let l=lMin;l<r.length&&l<n;l++){let s=0;for(let i=l;i<n;i++)s+=e[i]*e[i-l];r[l]=s/(n-l)*n/r0}
+    const score=l=>{const bpm=60/(l*dt),w=Math.exp(-.5*(Math.log2(bpm/120)/.9)**2);return (r[l]+.5*(r[2*l]||0))*w};
+    let best=lMin,bs=-1e9;for(let l=lMin;l<=lMax;l++){const s=score(l);if(s>bs){bs=s;best=l}}
+    const a=score(best-1),b=bs,c=score(best+1),den=a-2*b+c,dl=den<0?clamp((a-c)/(2*den),-.5,.5):0;
+    const P=(best+dl)*dt;
+    this.raw=r[best];
+    // phase: offset of the beat grid that lines up with the most kick-like energy over the last 4 s
+    // refine period (±3%) and phase together: the grid whose ticks land on the most kick-like energy over the whole window
+    let pm=0;for(let i=0;i<n;i++)pm+=p[i];pm/=n;for(let i=0;i<n;i++)p[i]=Math.max(0,p[i]-pm);
+    const samp=x=>{const i=n-1-x,i0=Math.floor(i),f=i-i0;return i0<0?0:i0+1<n?p[i0]*(1-f)+p[i0+1]*f:p[i0]};
+    const Ps=P/dt;let bP=Ps,bo=0,bv=-1;
+    for(let q=-30;q<=30;q++){const Pq=Ps*(1+q*.001);for(let o=0;o<Pq;o+=.25){let s=0;for(let x=o;x<n;x+=Pq)s+=samp(x);if(s>bv){bv=s;bP=Pq;bo=o}}}
+    const P2=bP*dt,ph=this.tLast-bo*dt;
+    // a real beat holds its tempo from one estimate to the next; noise and free-running bass lines wander
+    const h=this.hist;h.push(P2);if(h.length>8)h.shift();
+    const stable=h.length<4?0:h.filter(v=>Math.abs(v/P2-1)<.02).length/h.length;
+    const conf=clamp((r[best]-.15)/.25)*clamp((stable-.4)/.5);
+    // tempo: jump only when several estimates in a row agree on a new one; otherwise ease toward the median of recent estimates
+    const med=a=>{const b=[...a].sort((x,y)=>x-y);return b[b.length>>1]},near=h.filter(v=>Math.abs(v/P2-1)<.02);
+    if(!this.period||(Math.abs(P2/this.period-1)>.04&&near.length>=3)){this.period=med(near.length?near:[P2]);this.phase0=ph}
+    else if(Math.abs(P2/this.period-1)<=.04){const cur=h.filter(v=>Math.abs(v/this.period-1)<=.04);this.period+=.3*(med(cur)-this.period);
+      let d=((ph-this.phase0)/this.period)%1;d=((d%1)+1.5)%1-.5;this.phase0+=.5*d*this.period}
+    this.conf+=.5*(conf-this.conf);this.bpm=60/this.period;
+  }
+  phaseAt(t){return this.period?((((t-this.phase0)/this.period)%1)+1)%1:0}
+}
+
+/* ---------- call detector: fed ~50 ms frames of peak, rms and bass rms; tempo and steadiness come from a BeatTracker ---------- */
 class Detector{
-  constructor(levels=true,wide=false){this.levels=levels;this.wide=wide;this.silent=false;this.reset()}   // wide: mic mode, find kicks across the whole spectrum
-  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],ivs:[],beatT:[],energy:.1,bassFast:-60,bassPow:0,onEnv:0,bassLong:null,breakS:0,inBreak:false,lastBeat:-9,beatNow:false,bpm:0,conf:0,lastDrop:-99,peakDb:-90,rmsDb:-90})}
+  constructor(levels=true,bt=null){this.levels=levels;this.bt=bt;this.silent=false;this.reset()}   // bt: tracker for file scans; live uses the shared BT
+  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],energy:.1,bassFast:-60,bassPow:0,bassLong:null,breakS:0,inBreak:false,bpm:0,conf:0,lastDrop:-99,peakDb:-90,rmsDb:-90})}
   call(t,type,title,sub){if(t-(this.last[type]??-1e9)<CD[type])return null;this.last[type]=t;const c={t,type,title,sub};this.calls.push(c);return c}
   push(fr,dt){
     const out=[],t=fr.t,pk=dB(fr.peak),r=dB(fr.rms),b=dB(fr.bass);
@@ -178,24 +250,10 @@ class Detector{
       if(this.clipT.length>=3){this.clipT=[];out.push(this.call(t,'clip','Clipping','Check your levels'))}
       if(this.closeT.length>=8&&t-(this.last.clip??-99)>10){this.closeT=[];out.push(this.call(t,'close','Levels close','Peaks are brushing 0 dB'))}
     }
-    this.beatNow=false;
-    // direct feed / files: a kick is a jump in the sub-150 Hz band that is also a real share of the signal (white noise has almost none there).
-    // mic (wide): a room mic loses the sub, and bass lines swamp it, so use spectral flux, the summed rise across all bins
-    const on=this.wide?fr.flux:fr.bass,kick=this.wide?on>this.onEnv*1.5&&on>1.2:on>this.onEnv*1.35&&on>.008&&on>fr.rms*.25;
-    if(live&&kick&&t-this.lastBeat>.3){
-      const iv=t-this.lastBeat;
-      if(iv<1.5){this.ivs.push(iv);if(this.ivs.length>16)this.ivs.shift();const so=[...this.ivs].sort((x,y)=>x-y),med=so[so.length>>1];let bpm=60/med;while(bpm<85)bpm*=2;while(bpm>175)bpm/=2;this.bpm=bpm;
-        // steadiness: share of recent gaps that are a whole number of beats (missed kicks allowed); random hits score ~0.2
-        const L=this.ivs.slice(-8),ok=L.filter(v=>{const k=Math.round(v/med);return k>=1&&Math.abs(v/med-k)<.1}).length/L.length;
-        this.conf=L.length<4?0:clamp((ok-.3)/.6)}
-      this.lastBeat=t;this.beatNow=true;this.beatT.push(t);
-    }
-    if(t-this.lastBeat>2.5)this.conf=0;
-    this.beatT=this.beatT.filter(x=>t-x<4);
-    this.onEnv+=((this.wide?fr.flux:fr.bass)-this.onEnv)*Math.min(1,dt/.6);
+    const B=this.bt||BT;this.bpm=B?B.bpm:0;this.conf=B?B.conf:0;
     this.bassPow+=(fr.bass*fr.bass-this.bassPow)*Math.min(1,dt/.4);this.bassFast=10*Math.log10(Math.max(this.bassPow,1e-12));
     if(this.inBreak&&this.bassLong!=null&&this.bassFast>this.bassLong-4&&live){this.inBreak=false;this.breakS=0;this.lastDrop=t;out.push(this.call(t,'drop','Drop landed','The floor felt that'))}
-    const loud=clamp((r+34)/24),punch=this.bassLong==null?.5:clamp((this.bassFast-this.bassLong+10)/12),groove=clamp(this.beatT.length/7);
+    const loud=clamp((r+34)/24),punch=this.bassLong==null?.5:clamp((this.bassFast-this.bassLong+10)/12),groove=this.conf;
     let target=live?(.45*loud+.35*punch+.2*groove)*(.4+.6*this.conf):0;   // loud but beatless (noise, talk) keeps the room cool
     if(this.inBreak)target*=.6;
     if(t-this.lastDrop<8)target=Math.min(1,target+.25);
@@ -224,7 +282,7 @@ class Detector{
 }
 
 /* ---------- audio graph ---------- */
-let AC,an,anB,lp,elSrc,liveSrc=null,stream=null;
+let AC,an,anB,lp,tapIn,BT=null,elSrc,liveSrc=null,stream=null;
 const audio=new Audio();audio.preload='auto';
 let srcKind=null,rt=new Detector(true),fileDet=null,fileMarks=[],fileDur=0,fileName='',lastT=0,liveOn=false,liveStart=0,direct=false;
 function ensureAC(){
@@ -233,9 +291,20 @@ function ensureAC(){
   an=AC.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=.6;
   anB=AC.createAnalyser();anB.fftSize=2048;
   lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=150;lp.connect(anB);
+  BT=new BeatTracker(AC.sampleRate);
+  // the tracker's audio is tapped on the audio thread and queued to us, so a busy 3D frame can't drop samples (that skews the tempo)
+  tapIn=AC.createGain();const mute=AC.createGain();mute.gain.value=0;mute.connect(AC.destination);
+  const feed=(x,t)=>{if(liveOn||(srcKind==='file'&&!audio.paused))BT.push(x,t)};
+  const tapSrc=`class Tap extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0}
+    process(ins){const I=ins[0];if(I&&I.length){const a=I[0],b=I[1]||a;for(let i=0;i<a.length;i++){this.b[this.n++]=(a[i]+b[i])*.5;if(this.n===1024){this.port.postMessage({x:this.b,t:currentTime+(i+1)/sampleRate-1024/sampleRate});this.b=new Float32Array(1024);this.n=0}}}return true}}
+    registerProcessor('fc-tap',Tap)`;
+  const fallback=()=>{const sp=AC.createScriptProcessor(1024,1,1);sp.onaudioprocess=e=>feed(e.inputBuffer.getChannelData(0),e.playbackTime-1024/AC.sampleRate);tapIn.connect(sp).connect(mute)};
+  if(AC.audioWorklet)AC.audioWorklet.addModule(URL.createObjectURL(new Blob([tapSrc],{type:'text/javascript'}))).then(()=>{
+    const tap=new AudioWorkletNode(AC,'fc-tap');tap.port.onmessage=e=>feed(e.data.x,e.data.t);tapIn.connect(tap).connect(mute)}).catch(fallback);
+  else fallback();
   elSrc=AC.createMediaElementSource(audio);attach(elSrc,true);
 }
-function attach(n,speakers){n.connect(an);n.connect(lp);if(speakers)n.connect(AC.destination)}
+function attach(n,speakers){n.connect(an);n.connect(lp);n.connect(tapIn);if(speakers)n.connect(AC.destination)}
 
 /* ---------- UI helpers ---------- */
 function showCall(c){
@@ -257,11 +326,13 @@ $('#eLive').onclick=()=>{setMode('live');$('#panel').scrollIntoView({behavior:'s
 
 /* ---------- listen back ---------- */
 async function analyseBuffer(buf,onProg){
-  const det=new Detector(true),sr=buf.sampleRate,N=Math.round(sr*HOP),L=buf.getChannelData(0),Rr=buf.numberOfChannels>1?buf.getChannelData(1):L,len=L.length;
+  const sr=buf.sampleRate,tb=new BeatTracker(sr),det=new Detector(true,tb),N=Math.round(sr*HOP),L=buf.getChannelData(0),Rr=buf.numberOfChannels>1?buf.getChannelData(1):L,len=L.length;
   const a=1-Math.exp(-2*Math.PI*150/sr);let y=0,i=0,last=performance.now();
   while(i<len){
     const end=Math.min(len,i+N);let pk=0,ss=0,bs=0;
-    for(let j=i;j<end;j++){const l=L[j],r=Rr[j],al=l<0?-l:l,ar=r<0?-r:r;if(al>pk)pk=al;if(ar>pk)pk=ar;const m=(l+r)*.5;ss+=m*m;y+=a*(m-y);bs+=y*y}
+    const mono=new Float32Array(end-i);
+    for(let j=i;j<end;j++){const l=L[j],r=Rr[j],al=l<0?-l:l,ar=r<0?-r:r;if(al>pk)pk=al;if(ar>pk)pk=ar;const m=(l+r)*.5;mono[j-i]=m;ss+=m*m;y+=a*(m-y);bs+=y*y}
+    tb.push(mono,i/sr);
     const n=end-i;det.push({t:i/sr,peak:pk,rms:Math.sqrt(ss/n),bass:Math.sqrt(bs/n)},HOP);i=end;
     if(performance.now()-last>30){onProg(i/len);await new Promise(r=>setTimeout(r,0));last=performance.now()}
   }
@@ -271,7 +342,7 @@ async function loadFile(file,name){
   ensureAC();AC.resume();stopLive();setMode('back');
   if(audio.src)URL.revokeObjectURL(audio.src);
   fileName=name||file.name||'Recording';$('#fname').textContent=fileName;$('#empty').hidden=true;
-  fileDet=null;fileMarks=[];fileDur=0;rt=new Detector(true);srcKind='file';renderChips();
+  fileDet=null;fileMarks=[];fileDur=0;rt=new Detector(true);BT.reset();srcKind='file';renderChips();
   audio.src=URL.createObjectURL(file);
   try{await new Promise((res,rej)=>{audio.onloadedmetadata=res;audio.onerror=()=>rej()})}
   catch(e){note('Can’t play that file','Try WAV, AIFF, MP3 or M4A');$('#fname').textContent='That file couldn’t be opened.';return}
@@ -296,7 +367,7 @@ $('#play').onclick=togglePlay;
 function seek(t,play){if(!fileDur)return;audio.currentTime=clamp(t,0,fileDur-.1);if(play&&audio.paused)togglePlay()}
 audio.onplay=()=>{$('#play').textContent='Pause'};
 audio.onpause=()=>{$('#play').textContent='Play'};
-audio.onseeked=()=>{lastT=audio.currentTime;rt.reset()};
+audio.onseeked=()=>{lastT=audio.currentTime;rt.reset();BT&&BT.reset()};
 function updTime(){$('#time').textContent=fmt(audio.currentTime)+' / '+fmt(fileDur)}
 function renderChips(){
   $('#chips').innerHTML=fileMarks.slice().sort((a,b)=>a.t-b.t).map(m=>`<button data-t="${m.t}"><i style="background:${COL[m.type]}"></i>${fmt(m.t)} · ${esc(m.title)}</button>`).join('');
@@ -366,18 +437,18 @@ async function startLive(){
   const label=stream.getAudioTracks()[0].label||'Audio input';
   direct=$('#direct').checked||LOOP.test(label);if(direct)$('#direct').checked=true;
   liveSrc=AC.createMediaStreamSource(stream);attach(liveSrc,false);
-  srcKind='live';liveOn=true;liveStart=AC.currentTime;rt=new Detector(direct,!direct);
+  srcKind='live';liveOn=true;liveStart=AC.currentTime;rt=new Detector(direct);BT.reset();
   $('#goLive').textContent='Stop listening';$('#empty').hidden=true;
   liveMsg(direct?`Listening to ${label}. Level calls are on.`:`Listening to ${label}. That looks like a microphone, so level calls are off. Tick the box if it's really a direct feed.`);
   listDevices();
 }
 function stopLive(){
   if(!liveOn)return;liveOn=false;stream.getTracks().forEach(t=>t.stop());liveSrc.disconnect();liveSrc=null;
-  srcKind=fileDur?'file':null;rt=new Detector(true);if(fileDet)rt.silent=true;
+  srcKind=fileDur?'file':null;rt=new Detector(true);BT.reset();if(fileDet)rt.silent=true;
   $('#goLive').textContent='Start listening';liveMsg('Stopped.');
 }
 $('#goLive').onclick=()=>liveOn?stopLive():startLive();
-$('#direct').onchange=e=>{direct=e.target.checked;if(liveOn){rt.levels=direct;rt.wide=!direct;rt.onEnv=0;rt.ivs=[];rt.conf=0}};
+$('#direct').onchange=e=>{direct=e.target.checked;if(liveOn)rt.levels=direct};
 $('#midi').onclick=async()=>{
   if(!navigator.requestMIDIAccess){liveMsg('This browser has no controller access. Try Chrome or Edge.');return}
   try{const acc=await navigator.requestMIDIAccess(),ins=[...acc.inputs.values()];
@@ -423,7 +494,7 @@ $('#vis').onclick=()=>setStyle((vStyle+1)%7);
 addEventListener('resize',()=>visOn&&sizeVis());
 
 /* ---------- 3D club ---------- */
-const club={E:.08,gv:0,fl:0,ph:0,cheer:0,wince:0,strobe:0,djHit:0};
+const club={E:.08,gv:0,bpm:0,fl:0,ph:0,cheer:0,wince:0,strobe:0,djHit:0};
 const VK=['decks','crowd','dj','side','drone'],VL={decks:'Decks',crowd:'Crowd',dj:'DJ',side:'Side stage',drone:'Drone'};
 const VIEWS={
   decks:t=>[[.7+Math.sin(t*.2)*.15,2.95,-7.6],[-.1,1.5,-3]],
@@ -541,7 +612,7 @@ function drawCDJ(playing){   // player screen: scrolling waveform, BPM, track ov
   const x=cdjX;wv.copyWithin(0,1);wv[95]=playing?clamp(band(A.f,1,24)*1.25*(.6+club.E*.6)):0;
   x.fillStyle='#030a14';x.fillRect(0,0,256,128);
   x.fillStyle='#8fc8ff';x.font='bold 15px Archivo, sans-serif';x.textAlign='left';x.fillText(playing?(liveOn?'LIVE IN':'PLAYING'):'NO DISC',10,20);
-  x.textAlign='right';x.fillText((playing&&rt.bpm&&rt.conf>.4?rt.bpm.toFixed(1):'--.-')+' BPM',246,20);
+  x.textAlign='right';x.fillText((playing&&club.bpm&&rt.conf>.4?club.bpm.toFixed(1):'--.-')+' BPM',246,20);
   for(let i=0;i<96;i++){const h=wv[i]*34,px=8+i*2.5;x.fillStyle='#2f8cff';x.fillRect(px,64-h,2,h*2+1);x.fillStyle='#e8f4ff';x.fillRect(px,64-h*.45,2,h*.9+1)}
   x.fillStyle='#ff4d5e';x.fillRect(247,30,2,68);
   const pr=fileDur&&!liveOn?clamp(audio.currentTime/fileDur):0;
@@ -612,7 +683,7 @@ addEventListener('keydown',e=>{
 });
 
 /* ---------- main loop ---------- */
-const td=new Float32Array(2048),tdB=new Float32Array(2048),fd=new Uint8Array(1024),fdP=new Uint8Array(1024);
+const td=new Float32Array(2048),tdB=new Float32Array(2048),fd=new Uint8Array(1024);
 const A={f:fd,w:td,e:0,fl:0,t:0,dt:0,beat:false};
 let prev=performance.now(),acc=0,hudT=0,tlT=0,hudPk=-90,fpsN=0,fpsT=0;
 club.hue=0;
@@ -629,16 +700,18 @@ function frame(now){
       anB.getFloatTimeDomainData(tdB);let pk=0,ss=0,bs=0;
       for(let i=0;i<2048;i++){const v=td[i],a=v<0?-v:v;if(a>pk)pk=a;ss+=v*v;bs+=tdB[i]*tdB[i]}
       const ft=liveOn?AC.currentTime-liveStart:audio.currentTime;
-      let flux=0;for(let i=1;i<512;i++){const d=fd[i]-fdP[i];if(d>0)flux+=d}fdP.set(fd);   // byte spectrum is already in dB
-      const calls=rt.push({t:ft,peak:pk,rms:Math.sqrt(ss/2048),bass:Math.sqrt(bs/2048),flux:flux/511},acc);acc=0;
+      const calls=rt.push({t:ft,peak:pk,rms:Math.sqrt(ss/2048),bass:Math.sqrt(bs/2048)},acc);acc=0;
       hudPk=Math.max(hudPk,rt.peakDb);
       if(!rt.silent)calls.forEach(c=>{showCall(c);if(srcKind==='file'&&!liveOn&&!fileMarks.some(m=>m.type===c.type&&Math.abs(m.t-c.t)<3)){fileMarks.push(c);renderChips()}});
-      if(rt.beatNow){A.beat=true;club.ph=0;club.fl=1;club.hue=(club.hue+.07)%1}
     }
     if(srcKind==='file'&&fileDet&&!liveOn){const ct=audio.currentTime;if(ct>lastT&&ct-lastT<1)fileMarks.filter(m=>m.t>lastT&&m.t<=ct).forEach(showCall);lastT=ct}
     club.E+=(rt.energy-club.E)*Math.min(1,dt*3);club.gv+=(rt.conf-club.gv)*Math.min(1,dt*1.5);
   }else{fd.fill(0);td.fill(0);club.E+=(.08-club.E)*Math.min(1,dt*.8);club.gv+=(0-club.gv)*Math.min(1,dt*1.5)}
-  if(!A.beat)club.ph=(club.ph+dt*((playing&&rt.bpm)||60)/60)%1;
+  // beat grid from the tracker; files are heard outputLatency after they are analysed, a mic hears the room as it happens
+  if(playing&&BT&&BT.conf>.4)club.bpm=club.bpm&&Math.abs(BT.bpm/club.bpm-1)<.04?club.bpm+(BT.bpm-club.bpm)*Math.min(1,dt*.4):BT.bpm;
+  if(playing&&BT&&BT.conf>.15){const ph=BT.phaseAt(AC.currentTime-(liveOn?0:(AC.outputLatency||AC.baseLatency||0)));
+    if(ph<club.ph-.5){A.beat=true;club.fl=1;club.hue=(club.hue+.07)%1}club.ph=ph}
+  else club.ph=(club.ph+dt)%1;
   club.fl*=Math.exp(-dt*6);club.cheer=Math.max(0,club.cheer-dt*.4);club.wince=Math.max(0,club.wince-dt*.5);club.strobe=Math.max(0,club.strobe-dt*1.6);club.djHit=Math.max(0,club.djHit-dt*2);
   A.e=club.E;A.fl=RM?club.fl*.3:club.fl;A.t=t;A.dt=dt;
   upd3D(dt,t,playing);
@@ -647,7 +720,7 @@ function frame(now){
     $('#eBar').style.width=pct(club.E);$('#eNum').textContent=pct(club.E);
     const p=playing?hudPk:-90;$('#lBar').style.width=(clamp((p+48)/48)*100)+'%';$('#lBar').style.background=p>-1?'var(--red)':p>-6?'var(--amber)':'var(--teal)';
     $('#pNum').textContent=p<=-89?'–∞':p.toFixed(1);hudPk=-90;
-    $('#bpm').textContent=playing&&rt.bpm&&rt.conf>.4?Math.round(rt.bpm)+' BPM':'– BPM';
+    $('#bpm').textContent=playing&&club.bpm&&rt.conf>.4?club.bpm.toFixed(1)+' BPM':'– BPM';
     $('#feed').textContent=liveOn?(rt.levels?'Direct feed':'Mic · no level calls'):srcKind==='file'?(fileDet?'Listen back':'Listen back · scanning'):'No audio';
   }
   if(fileDur&&now-tlT>200){tlT=now;updTime();drawTL()}
