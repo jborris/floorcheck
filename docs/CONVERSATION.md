@@ -1,0 +1,62 @@
+# Conversation log: building Floorcheck
+
+A condensed record of the claude.ai session (2026-12-08) that produced this repo, in order. Requests are quoted; answers and decisions are summarised.
+
+## 1. The request
+> "Can you build a web app that offers the same functionality as this site: https://vasconez.live/"
+
+The reference site is a browser practice tool for DJs: a 3D club whose crowd reacts to your set, meant to run next to rekordbox/Serato and a controller (e.g. DDJ-FLX4). Its features:
+- **Practice live:** the club responds to your master output. Level calls need a direct feed (loopback such as BlackHole or VB-CABLE); a microphone can't make level calls.
+- **Listen back:** load a recorded set; calls appear as marks on a timeline; clicking a mark jumps to just before it.
+- **Live calls:** Clipping ("Check your levels"), High level ("Check your meters"), New track +4 dB ("Check its trim"), Levels close, Drop landed. No scoring of timing or track choice; stays quiet when unsure.
+- **Report:** crowd energy curve and peak; what worked / what didn't, linked to moments.
+- **Visuals (V):** full-screen motion graphics, seven styles. **Club view (S):** moving camera, no buttons, five views (decks, crowd, DJ, side stage, drone).
+- **Clips:** 20-second club videos with the set's audio, for Reels. OBS streaming of club view. Party mode (QR code, phones affect crowd). Controller support (beta). Quality: Auto, Smooth, Max visuals, Battery saver.
+- Audio stays in the browser, no account. Paid tiers (free / $49 Club Pass / $20-mo Resident).
+
+### What was built
+`site/index.html`, a single self-contained page under an original name, **Floorcheck** (no copying of the original's branding):
+- Three.js r128 (cdnjs) 3D club: stage, booth with spinning platters, DJ figure, LED wall showing the visuals, light beams, lasers, speakers, instanced crowd of up to 260 that bounces on the beat, raises arms with energy, cheers on drops, winces on clipping.
+- Web Audio analysis in ~50 ms frames (peak, RMS, bass RMS via 150 Hz low-pass). `Detector` class does all calls with cooldowns:
+  - Clipping: 3 frames ≥ -0.1 dBFS within 1 s.
+  - Levels close: 8 peaks between -1 and -0.1 dBFS within 4 s.
+  - High level: 3-second power mean RMS > -7 dBFS.
+  - New track +N dB: last 4 s ≥ 4 dB above the median of the 8–24 s before, steady, not within 26 s of a drop.
+  - Drop landed: bass ≥ 9 dB under its long-term level for 4+ s, then back within 4 dB.
+  - Crowd energy 0–1 from loudness, bass punch and beat regularity; BPM from bass onsets.
+- Listen back: files up to 45 min are decoded and scanned ahead (marks + report immediately); longer files get marks as they play. Timeline canvas with energy curve, marks and playhead; call chips; Space to play/pause.
+- Built-in **demo set** synthesised with OfflineAudioContext (96 s, 126 BPM): groove, breakdown 24–40 s, drop at 40 s, +5 dB track change at 70 s, clipped passage 84–90 s. Tested: it marks Drop landed 0:40, New track +5 dB 1:10, Clipping 1:24.
+- Practice live: input picker, loopback auto-detect by device name (BlackHole, VB-CABLE, etc.), "This input is a direct feed" checkbox; mic mode drives the crowd with level calls off. Stopping produces a report.
+- Report section: SVG energy curve with peak, what worked (peak, drops, long high-energy runs), what didn't (level calls, energy dips not followed by a drop).
+- Visuals (V, keys 1–7): Bars, Ring, Tunnel, Ribbons, Sparks, Horizon, Shapes. Club view (S, keys 1–5), auto camera cycling every 12 s, Esc to leave.
+- Clips (C): MediaRecorder, 720×1280, 20 s, with audio; preview and save.
+- Quality presets incl. auto downgrade when FPS < 38. Web MIDI controller (beta) makes the DJ figure react.
+- Left out: pricing/accounts/limits, party mode (needs a server), built-in OBS integration (use window capture).
+
+It was also published as a private claude.ai artifact (https://claude.ai/artifact/5DvyoUoj8tWimHCvN9ERs7). Live input is blocked inside the artifact viewer, so the standalone HTML file is the way to use Practice live.
+
+Bug fixed during testing: elements with `display:grid/flex` ignored the `hidden` attribute; added `[hidden]{display:none!important}`.
+
+## 2. Microphone
+> "Can this use the computer microphone for input?"
+
+Yes, in the standalone file or the hosted version (not the artifact viewer). Practice live → choose the built-in mic → Start listening → allow access. The crowd, beats, BPM and drops work; level calls stay off because a mic hears the room, not the master output. The direct-feed checkbox can force them on but they'd be unreliable.
+
+## 3. Hosting on Cosmos Cloud
+> "Can you send this to Claude Code remote and publish using a docker in cosmos cloud"
+
+Claude couldn't reach the Cosmos server, so it packaged the app:
+- `Dockerfile` (nginx:1.27-alpine), `nginx.conf` (Permissions-Policy allowing microphone and MIDI).
+- `.github/workflows/docker.yml` builds and pushes `ghcr.io/jborris/floorcheck:latest` (amd64 + arm64) on push to `main`.
+- `docker-compose.yml` for Cosmos: ServApps → Import Docker Compose.
+- Steps: make the GHCR package public, import the compose, add a URL to port 80. Cosmos serves it over HTTPS, which browsers require for live audio input.
+
+The user created the empty repo `jborris/floorcheck`; Claude pushed the project to `main`.
+
+## 4. Moving to Claude Code on desktop
+- `claude --teleport session_01P9UsZXymG5hqq9UJGfEx9y` failed: first because it wasn't run from a git checkout (git wasn't installed), then "Invalid session id", because this session started as a claude.ai chat and can't be teleported.
+- Resolution: this log plus `CLAUDE.md` in the repo, so a new Claude Code session has the full context.
+
+## Open ideas
+- Party mode (phones react via QR) would need a small shared backend.
+- Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.
