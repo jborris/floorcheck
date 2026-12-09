@@ -163,7 +163,7 @@ const COL={clip:'#ff4d5e',high:'#ffb547',close:'#ffb547',track:'#ffb547',drop:'#
 /* ---------- call detector: fed ~50 ms frames of peak, rms and bass rms ---------- */
 class Detector{
   constructor(levels=true){this.levels=levels;this.silent=false;this.reset()}
-  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],ivs:[],beatT:[],energy:.1,bassFast:-60,bassPow:0,bassEnv:0,bassLong:null,breakS:0,inBreak:false,lastBeat:-9,beatNow:false,bpm:0,lastDrop:-99,peakDb:-90,rmsDb:-90})}
+  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],ivs:[],beatT:[],energy:.1,bassFast:-60,bassPow:0,bassEnv:0,bassLong:null,breakS:0,inBreak:false,lastBeat:-9,beatNow:false,bpm:0,conf:0,lastDrop:-99,peakDb:-90,rmsDb:-90})}
   call(t,type,title,sub){if(t-(this.last[type]??-1e9)<CD[type])return null;this.last[type]=t;const c={t,type,title,sub};this.calls.push(c);return c}
   push(fr,dt){
     const out=[],t=fr.t,pk=dB(fr.peak),r=dB(fr.rms),b=dB(fr.bass);
@@ -179,17 +179,22 @@ class Detector{
       if(this.closeT.length>=8&&t-(this.last.clip??-99)>10){this.closeT=[];out.push(this.call(t,'close','Levels close','Peaks are brushing 0 dB'))}
     }
     this.beatNow=false;
-    if(live&&fr.bass>this.bassEnv*1.35&&fr.bass>.008&&t-this.lastBeat>.3){
+    // a kick: a jump in the sub-150 Hz band that is also a real share of the whole signal (white noise has almost none down there)
+    if(live&&fr.bass>this.bassEnv*1.35&&fr.bass>.008&&fr.bass>fr.rms*.25&&t-this.lastBeat>.3){
       const iv=t-this.lastBeat;
-      if(iv<1.5){this.ivs.push(iv);if(this.ivs.length>16)this.ivs.shift();const so=[...this.ivs].sort((x,y)=>x-y);let bpm=60/so[so.length>>1];while(bpm<85)bpm*=2;while(bpm>175)bpm/=2;this.bpm=bpm}
+      if(iv<1.5){this.ivs.push(iv);if(this.ivs.length>16)this.ivs.shift();const so=[...this.ivs].sort((x,y)=>x-y),med=so[so.length>>1];let bpm=60/med;while(bpm<85)bpm*=2;while(bpm>175)bpm/=2;this.bpm=bpm;
+        // steadiness: share of recent gaps that are a whole number of beats (missed kicks allowed); random hits score ~0.2
+        const L=this.ivs.slice(-8),ok=L.filter(v=>{const k=Math.round(v/med);return k>=1&&Math.abs(v/med-k)<.1}).length/L.length;
+        this.conf=L.length<4?0:clamp((ok-.3)/.6)}
       this.lastBeat=t;this.beatNow=true;this.beatT.push(t);
     }
+    if(t-this.lastBeat>2.5)this.conf=0;
     this.beatT=this.beatT.filter(x=>t-x<4);
     this.bassEnv+=(fr.bass-this.bassEnv)*Math.min(1,dt/.6);
     this.bassPow+=(fr.bass*fr.bass-this.bassPow)*Math.min(1,dt/.4);this.bassFast=10*Math.log10(Math.max(this.bassPow,1e-12));
     if(this.inBreak&&this.bassLong!=null&&this.bassFast>this.bassLong-4&&live){this.inBreak=false;this.breakS=0;this.lastDrop=t;out.push(this.call(t,'drop','Drop landed','The floor felt that'))}
     const loud=clamp((r+34)/24),punch=this.bassLong==null?.5:clamp((this.bassFast-this.bassLong+10)/12),groove=clamp(this.beatT.length/7);
-    let target=live?.45*loud+.35*punch+.2*groove:0;
+    let target=live?(.45*loud+.35*punch+.2*groove)*(.4+.6*this.conf):0;   // loud but beatless (noise, talk) keeps the room cool
     if(this.inBreak)target*=.6;
     if(t-this.lastDrop<8)target=Math.min(1,target+.25);
     if(t-(this.last.clip??-99)<4)target*=.7;
@@ -416,7 +421,7 @@ $('#vis').onclick=()=>setStyle((vStyle+1)%7);
 addEventListener('resize',()=>visOn&&sizeVis());
 
 /* ---------- 3D club ---------- */
-const club={E:.08,fl:0,ph:0,cheer:0,wince:0,strobe:0,djHit:0};
+const club={E:.08,gv:0,fl:0,ph:0,cheer:0,wince:0,strobe:0,djHit:0};
 const VK=['decks','crowd','dj','side','drone'],VL={decks:'Decks',crowd:'Crowd',dj:'DJ',side:'Side stage',drone:'Drone'};
 const VIEWS={
   decks:t=>[[.7+Math.sin(t*.2)*.15,2.95,-7.6],[-.1,1.5,-3]],
@@ -534,7 +539,7 @@ function drawCDJ(playing){   // player screen: scrolling waveform, BPM, track ov
   const x=cdjX;wv.copyWithin(0,1);wv[95]=playing?clamp(band(A.f,1,24)*1.25*(.6+club.E*.6)):0;
   x.fillStyle='#030a14';x.fillRect(0,0,256,128);
   x.fillStyle='#8fc8ff';x.font='bold 15px Archivo, sans-serif';x.textAlign='left';x.fillText(playing?(liveOn?'LIVE IN':'PLAYING'):'NO DISC',10,20);
-  x.textAlign='right';x.fillText((playing&&rt.bpm?rt.bpm.toFixed(1):'--.-')+' BPM',246,20);
+  x.textAlign='right';x.fillText((playing&&rt.bpm&&rt.conf>.4?rt.bpm.toFixed(1):'--.-')+' BPM',246,20);
   for(let i=0;i<96;i++){const h=wv[i]*34,px=8+i*2.5;x.fillStyle='#2f8cff';x.fillRect(px,64-h,2,h*2+1);x.fillStyle='#e8f4ff';x.fillRect(px,64-h*.45,2,h*.9+1)}
   x.fillStyle='#ff4d5e';x.fillRect(247,30,2,68);
   const pr=fileDur&&!liveOn?clamp(audio.currentTime/fileDur):0;
@@ -562,10 +567,10 @@ function upd3D(dt,t,playing){
   hemi.intensity=.35+fl*.2*E+(strobeOn?1.4*club.strobe:0);
   const n=crowdN,C=crowd,G=rig;
   for(let i=0;i<n;i++){
-    const q=P[i],hop=Math.max(0,Math.sin(Math.PI*((club.ph+q.off+1)%1))),y=hop*(E**1.4*.3*q.amp+club.cheer*.22)*(1-club.wince*.7),dip=.035*(.25+E)*(1-hop),sway=Math.sin(t*1.3+q.ph)*.05*(.3+E);
+    const q=P[i],hop=Math.max(0,Math.sin(Math.PI*((club.ph+q.off+1)%1))),gv=club.gv,y=hop*(E**1.4*.3*q.amp*gv+club.cheer*.22)*(1-club.wince*.7),dip=.035*(.25+E)*(1-hop)*gv,sway=Math.sin(t*1.3+q.ph)*.05*(.3+E);
     G.root.position.set(q.x,0,q.z);G.root.rotation.y=q.ry;G.root.scale.setScalar(q.s);
     G.hips.position.y=.84+y-dip;
-    const hit=(1-hop)**3;                                              // 1 on the beat, gone by mid-beat: nods and pumps land here
+    const hit=(1-hop)**3*gv;                                              // 1 on the beat, gone by mid-beat: nods and pumps land here
     G.chest.rotation.set(club.wince*.18-.1*hit*E,0,sway);             // lean in on the beat, flinch back on clipping
     G.torso.scale.set(q.w,1,q.w);
     G.head.rotation.set(-.28*hit*(.3+E)-club.wince*.15,Math.sin(t*.4+q.ph)*.25,0);
@@ -628,8 +633,8 @@ function frame(now){
       if(rt.beatNow){A.beat=true;club.ph=0;club.fl=1;club.hue=(club.hue+.07)%1}
     }
     if(srcKind==='file'&&fileDet&&!liveOn){const ct=audio.currentTime;if(ct>lastT&&ct-lastT<1)fileMarks.filter(m=>m.t>lastT&&m.t<=ct).forEach(showCall);lastT=ct}
-    club.E+=(rt.energy-club.E)*Math.min(1,dt*3);
-  }else{fd.fill(0);td.fill(0);club.E+=(.08-club.E)*Math.min(1,dt*.8)}
+    club.E+=(rt.energy-club.E)*Math.min(1,dt*3);club.gv+=(rt.conf-club.gv)*Math.min(1,dt*1.5);
+  }else{fd.fill(0);td.fill(0);club.E+=(.08-club.E)*Math.min(1,dt*.8);club.gv+=(0-club.gv)*Math.min(1,dt*1.5)}
   if(!A.beat)club.ph=(club.ph+dt*((playing&&rt.bpm)||60)/60)%1;
   club.fl*=Math.exp(-dt*6);club.cheer=Math.max(0,club.cheer-dt*.4);club.wince=Math.max(0,club.wince-dt*.5);club.strobe=Math.max(0,club.strobe-dt*1.6);club.djHit=Math.max(0,club.djHit-dt*2);
   A.e=club.E;A.fl=RM?club.fl*.3:club.fl;A.t=t;A.dt=dt;
@@ -639,7 +644,7 @@ function frame(now){
     $('#eBar').style.width=pct(club.E);$('#eNum').textContent=pct(club.E);
     const p=playing?hudPk:-90;$('#lBar').style.width=(clamp((p+48)/48)*100)+'%';$('#lBar').style.background=p>-1?'var(--red)':p>-6?'var(--amber)':'var(--teal)';
     $('#pNum').textContent=p<=-89?'–∞':p.toFixed(1);hudPk=-90;
-    $('#bpm').textContent=playing&&rt.bpm?Math.round(rt.bpm)+' BPM':'– BPM';
+    $('#bpm').textContent=playing&&rt.bpm&&rt.conf>.4?Math.round(rt.bpm)+' BPM':'– BPM';
     $('#feed').textContent=liveOn?(rt.levels?'Direct feed':'Mic · no level calls'):srcKind==='file'?(fileDet?'Listen back':'Listen back · scanning'):'No audio';
   }
   if(fileDur&&now-tlT>200){tlT=now;updTime();drawTL()}
