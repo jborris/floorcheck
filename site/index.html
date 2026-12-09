@@ -162,8 +162,8 @@ const COL={clip:'#ff4d5e',high:'#ffb547',close:'#ffb547',track:'#ffb547',drop:'#
 
 /* ---------- call detector: fed ~50 ms frames of peak, rms and bass rms ---------- */
 class Detector{
-  constructor(levels=true){this.levels=levels;this.silent=false;this.reset()}
-  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],ivs:[],beatT:[],energy:.1,bassFast:-60,bassPow:0,bassEnv:0,bassLong:null,breakS:0,inBreak:false,lastBeat:-9,beatNow:false,bpm:0,conf:0,lastDrop:-99,peakDb:-90,rmsDb:-90})}
+  constructor(levels=true,wide=false){this.levels=levels;this.wide=wide;this.silent=false;this.reset()}   // wide: mic mode, find kicks across the whole spectrum
+  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],ivs:[],beatT:[],energy:.1,bassFast:-60,bassPow:0,onEnv:0,bassLong:null,breakS:0,inBreak:false,lastBeat:-9,beatNow:false,bpm:0,conf:0,lastDrop:-99,peakDb:-90,rmsDb:-90})}
   call(t,type,title,sub){if(t-(this.last[type]??-1e9)<CD[type])return null;this.last[type]=t;const c={t,type,title,sub};this.calls.push(c);return c}
   push(fr,dt){
     const out=[],t=fr.t,pk=dB(fr.peak),r=dB(fr.rms),b=dB(fr.bass);
@@ -179,8 +179,10 @@ class Detector{
       if(this.closeT.length>=8&&t-(this.last.clip??-99)>10){this.closeT=[];out.push(this.call(t,'close','Levels close','Peaks are brushing 0 dB'))}
     }
     this.beatNow=false;
-    // a kick: a jump in the sub-150 Hz band that is also a real share of the whole signal (white noise has almost none down there)
-    if(live&&fr.bass>this.bassEnv*1.35&&fr.bass>.008&&fr.bass>fr.rms*.25&&t-this.lastBeat>.3){
+    // direct feed / files: a kick is a jump in the sub-150 Hz band that is also a real share of the signal (white noise has almost none there).
+    // mic (wide): a room mic loses the sub, and bass lines swamp it, so use spectral flux, the summed rise across all bins
+    const on=this.wide?fr.flux:fr.bass,kick=this.wide?on>this.onEnv*1.5&&on>1.2:on>this.onEnv*1.35&&on>.008&&on>fr.rms*.25;
+    if(live&&kick&&t-this.lastBeat>.3){
       const iv=t-this.lastBeat;
       if(iv<1.5){this.ivs.push(iv);if(this.ivs.length>16)this.ivs.shift();const so=[...this.ivs].sort((x,y)=>x-y),med=so[so.length>>1];let bpm=60/med;while(bpm<85)bpm*=2;while(bpm>175)bpm/=2;this.bpm=bpm;
         // steadiness: share of recent gaps that are a whole number of beats (missed kicks allowed); random hits score ~0.2
@@ -190,7 +192,7 @@ class Detector{
     }
     if(t-this.lastBeat>2.5)this.conf=0;
     this.beatT=this.beatT.filter(x=>t-x<4);
-    this.bassEnv+=(fr.bass-this.bassEnv)*Math.min(1,dt/.6);
+    this.onEnv+=((this.wide?fr.flux:fr.bass)-this.onEnv)*Math.min(1,dt/.6);
     this.bassPow+=(fr.bass*fr.bass-this.bassPow)*Math.min(1,dt/.4);this.bassFast=10*Math.log10(Math.max(this.bassPow,1e-12));
     if(this.inBreak&&this.bassLong!=null&&this.bassFast>this.bassLong-4&&live){this.inBreak=false;this.breakS=0;this.lastDrop=t;out.push(this.call(t,'drop','Drop landed','The floor felt that'))}
     const loud=clamp((r+34)/24),punch=this.bassLong==null?.5:clamp((this.bassFast-this.bassLong+10)/12),groove=clamp(this.beatT.length/7);
@@ -364,7 +366,7 @@ async function startLive(){
   const label=stream.getAudioTracks()[0].label||'Audio input';
   direct=$('#direct').checked||LOOP.test(label);if(direct)$('#direct').checked=true;
   liveSrc=AC.createMediaStreamSource(stream);attach(liveSrc,false);
-  srcKind='live';liveOn=true;liveStart=AC.currentTime;rt=new Detector(direct);
+  srcKind='live';liveOn=true;liveStart=AC.currentTime;rt=new Detector(direct,!direct);
   $('#goLive').textContent='Stop listening';$('#empty').hidden=true;
   liveMsg(direct?`Listening to ${label}. Level calls are on.`:`Listening to ${label}. That looks like a microphone, so level calls are off. Tick the box if it's really a direct feed.`);
   listDevices();
@@ -375,7 +377,7 @@ function stopLive(){
   $('#goLive').textContent='Start listening';liveMsg('Stopped.');
 }
 $('#goLive').onclick=()=>liveOn?stopLive():startLive();
-$('#direct').onchange=e=>{direct=e.target.checked;if(liveOn)rt.levels=direct};
+$('#direct').onchange=e=>{direct=e.target.checked;if(liveOn){rt.levels=direct;rt.wide=!direct;rt.onEnv=0;rt.ivs=[];rt.conf=0}};
 $('#midi').onclick=async()=>{
   if(!navigator.requestMIDIAccess){liveMsg('This browser has no controller access. Try Chrome or Edge.');return}
   try{const acc=await navigator.requestMIDIAccess(),ins=[...acc.inputs.values()];
@@ -488,7 +490,7 @@ if(R){
   const hairG=new THREE.SphereGeometry(.11,14,8,0,Math.PI*2,0,Math.PI*.55);hairG.scale(.93,1.12,1.03);hairG.rotateX(.35);hairG.translate(0,.012,0);
   const armG=new THREE.CylinderGeometry(.05,.038,.58,8);armG.translate(0,-.29,0);
   const handG=new THREE.SphereGeometry(.045,8,6);
-  const djShirt=std(0x2b2431),djSkin=std(0xc68642);
+  const djShirt=std(0x2b2431),djSkin=std(0xb98c5e);
   const dj=new THREE.Group();dj.position.set(0,.8,-6.35);S3.add(dj);
   [-.09,.09].forEach(x=>{const l=new THREE.Mesh(legG,std(0x15141a));l.position.set(x,.84,0);dj.add(l)});
   const djT=new THREE.Mesh(torsoG,djShirt);djT.position.y=.84;djT.scale.set(1.05,1,1.05);dj.add(djT);
@@ -610,7 +612,7 @@ addEventListener('keydown',e=>{
 });
 
 /* ---------- main loop ---------- */
-const td=new Float32Array(2048),tdB=new Float32Array(2048),fd=new Uint8Array(1024);
+const td=new Float32Array(2048),tdB=new Float32Array(2048),fd=new Uint8Array(1024),fdP=new Uint8Array(1024);
 const A={f:fd,w:td,e:0,fl:0,t:0,dt:0,beat:false};
 let prev=performance.now(),acc=0,hudT=0,tlT=0,hudPk=-90,fpsN=0,fpsT=0;
 club.hue=0;
@@ -627,7 +629,8 @@ function frame(now){
       anB.getFloatTimeDomainData(tdB);let pk=0,ss=0,bs=0;
       for(let i=0;i<2048;i++){const v=td[i],a=v<0?-v:v;if(a>pk)pk=a;ss+=v*v;bs+=tdB[i]*tdB[i]}
       const ft=liveOn?AC.currentTime-liveStart:audio.currentTime;
-      const calls=rt.push({t:ft,peak:pk,rms:Math.sqrt(ss/2048),bass:Math.sqrt(bs/2048)},acc);acc=0;
+      let flux=0;for(let i=1;i<512;i++){const d=fd[i]-fdP[i];if(d>0)flux+=d}fdP.set(fd);   // byte spectrum is already in dB
+      const calls=rt.push({t:ft,peak:pk,rms:Math.sqrt(ss/2048),bass:Math.sqrt(bs/2048),flux:flux/511},acc);acc=0;
       hudPk=Math.max(hudPk,rt.peakDb);
       if(!rt.silent)calls.forEach(c=>{showCall(c);if(srcKind==='file'&&!liveOn&&!fileMarks.some(m=>m.type===c.type&&Math.abs(m.t-c.t)<3)){fileMarks.push(c);renderChips()}});
       if(rt.beatNow){A.beat=true;club.ph=0;club.fl=1;club.hue=(club.hue+.07)%1}
