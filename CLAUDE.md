@@ -1,6 +1,6 @@
 # Floorcheck
 
-Browser DJ practice app: a 3D club whose crowd reacts to a DJ set, with level calls, a listen-back timeline, reports, visuals, club view and clips.
+Browser DJ practice app: a 3D club whose crowd reacts to a DJ set, with level calls, a listen-back timeline, visuals and club view (camera Cycle button). The set report and clips were removed at the user's request (2026-12-08).
 
 - `site/index.html` is the whole app (one file: HTML, CSS, JS; Three.js r128 from cdnjs; Web Audio). Keep it self-contained.
 - `Dockerfile` + `nginx.conf` serve it; `.github/workflows/docker.yml` builds `ghcr.io/jborris/floorcheck:latest` on push to `main`; `docker-compose.yml` is imported into Cosmos Cloud.

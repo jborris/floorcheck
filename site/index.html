@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Floorcheck DJ practice</title>
-<meta name="claude:search" content="A browser practice club for DJs: a 3D room whose crowd reacts to your set, with live level calls like clipping, high level, new-track jumps and drops landing. Load a recording to listen back with calls marked on a timeline and an energy report, or feed it live audio. Includes full-screen visuals, a camera-driven club view and 20-second vertical clips. Dark club look with red and teal stage light.">
+<meta name="claude:search" content="A browser practice club for DJs: a 3D room whose crowd reacts to your set, with live level calls like clipping, high level, new-track jumps and drops landing. Load a recording to play it back with calls marked on a timeline, or feed it live audio. Includes full-screen visuals and a camera-driven club view. Dark club look with red and teal stage light.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap" rel="stylesheet">
 <style>
@@ -11,7 +11,7 @@
    IDEA: the room itself is the meter; the crowd is the readout
    PICTURE: a live 3D club filling the top of the page, calls landing over it
    COLOUR and TYPE: plum-black room, stage red for trouble, haze teal for wins, amber for warnings; Archivo condensed
-   LAYOUT: stage first, transport and timeline under it, report below, keys last */
+   LAYOUT: stage first, transport and timeline under it, keys last */
 :root{color-scheme:dark;--bg:#120d16;--panel:#1b1420;--line:#2f2436;--ink:#f4eef6;--dim:#ad9fb3;--red:#ff4d5e;--teal:#47c2b1;--amber:#ffb547}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
@@ -40,7 +40,6 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:10px
   <div class="sp"></div>
   <button id="bVis">Visuals <kbd>V</kbd></button>
   <button id="bClub">Club view <kbd>S</kbd></button>
-  <button id="bClip">Clip <kbd>C</kbd></button>
   <select id="qual" aria-label="Quality"><option value="auto">Auto</option><option value="smooth">Smooth</option><option value="max">Max visuals</option><option value="battery">Battery saver</option></select>
 </header>
 
@@ -126,25 +125,6 @@ body.club #exitChip.show{display:block}
 </section>
 
 <style>
-#report{border-top:1px solid var(--line)}
-#report h2{font-size:clamp(28px,4vw,40px)}
-#rSub{color:var(--dim);margin:6px 0 14px}
-#rFig{min-height:240px}
-.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px;margin-top:18px}
-.cols h3{font-size:22px;margin-bottom:8px}.cols ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.cols li button{width:100%;text-align:left;display:grid;grid-template-columns:58px 1fr;gap:2px 10px;padding:10px 12px;min-height:52px}
-.cols time{color:var(--dim);font-variant-numeric:tabular-nums;grid-row:span 2}.cols li span{color:var(--dim);font-weight:400;font-size:14px}
-#good li button{border-left:4px solid var(--teal)}#bad li button{border-left:4px solid var(--red)}
-.empty{color:var(--dim)}
-</style>
-<section class="band" id="report">
-  <h2 id="rTitle">Set report</h2>
-  <p id="rSub">Your report shows up here after a set: the crowd's energy curve, its peak, and the moments that worked or didn't.</p>
-  <div class="fig" id="rFig"><svg id="rSvg" role="img" aria-label="Crowd energy over the set"></svg></div>
-  <div class="cols"><div><h3>What worked</h3><ul id="good"><li class="empty">Nothing yet.</li></ul></div><div><h3>What didn't</h3><ul id="bad"><li class="empty">Nothing yet.</li></ul></div></div>
-</section>
-
-<style>
 #help{border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px}
 #help h3{font-size:22px;margin-bottom:8px}#help dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0}#help dd{margin:0;color:var(--dim)}#help p{margin:0 0 8px;color:var(--dim);max-width:60ch}
 </style>
@@ -152,7 +132,7 @@ body.club #exitChip.show{display:block}
   <div><h3>Keys</h3><dl>
     <dt><kbd>V</kbd></dt><dd>Visuals full screen; <kbd>1</kbd>–<kbd>7</kbd> pick a style</dd>
     <dt><kbd>S</kbd></dt><dd>Club view, no buttons; <kbd>1</kbd>–<kbd>5</kbd> pick a camera</dd>
-    <dt><kbd>C</kbd></dt><dd>Record a 20-second vertical clip</dd>
+    <dt><kbd>6</kbd></dt><dd>Cycle between cameras every 12 seconds</dd>
     <dt><kbd>Space</kbd></dt><dd>Play or pause a recording</dd>
     <dt><kbd>Esc</kbd></dt><dd>Leave full screen</dd></dl></div>
   <div><h3>What it calls</h3><p>Clipping, high level, a new track coming in 4 dB or more hotter, levels close to the ceiling, and drops landing. It doesn't judge timing or track choice, and it keeps quiet when it isn't sure.</p><p>To stream, open club view in its own window and capture that window in OBS.</p></div>
@@ -162,13 +142,8 @@ body.club #exitChip.show{display:block}
 <style>
 #vis{position:fixed;inset:0;z-index:60;background:#0a0610}#vis[hidden]{display:none}#visC{width:100%;height:100%;display:block}
 #visHint{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);background:rgba(18,13,22,.85);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:14px;transition:opacity .6s;white-space:nowrap}
-#clipBox{position:fixed;inset:0;z-index:70;background:rgba(7,4,10,.85);display:grid;place-items:center;padding:16px}#clipBox[hidden]{display:none}
-#clipBox>div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;justify-items:center;max-width:100%}
-#clipV{height:min(62vh,560px);aspect-ratio:9/16;max-width:100%;background:#000;border-radius:8px}
 </style>
 <div id="vis" hidden><canvas id="visC"></canvas><div id="visHint"></div></div>
-<div id="clipBox" hidden><div><h3 style="font-size:24px">Your clip</h3><video id="clipV" controls playsinline loop></video><div class="row"><button class="pri" id="clipSave">Save clip</button><button id="clipClose">Close</button></div><p class="note" id="clipMsg"></p></div></div>
-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -242,7 +217,7 @@ class Detector{
 }
 
 /* ---------- audio graph ---------- */
-let AC,an,anB,lp,recDest,elSrc,liveSrc=null,stream=null;
+let AC,an,anB,lp,elSrc,liveSrc=null,stream=null;
 const audio=new Audio();audio.preload='auto';
 let srcKind=null,rt=new Detector(true),fileDet=null,fileMarks=[],fileDur=0,fileName='',lastT=0,liveOn=false,liveStart=0,direct=false;
 function ensureAC(){
@@ -251,10 +226,9 @@ function ensureAC(){
   an=AC.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=.6;
   anB=AC.createAnalyser();anB.fftSize=2048;
   lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=150;lp.connect(anB);
-  recDest=AC.createMediaStreamDestination();
   elSrc=AC.createMediaElementSource(audio);attach(elSrc,true);
 }
-function attach(n,speakers){n.connect(an);n.connect(lp);n.connect(recDest);if(speakers)n.connect(AC.destination)}
+function attach(n,speakers){n.connect(an);n.connect(lp);if(speakers)n.connect(AC.destination)}
 
 /* ---------- UI helpers ---------- */
 function showCall(c){
@@ -302,7 +276,7 @@ async function loadFile(file,name){
     const ab=await file.arrayBuffer(),buf=await AC.decodeAudioData(ab);
     fileDet=await analyseBuffer(buf,p=>{$('#progI').style.width=(p*100).toFixed(1)+'%';$('#progT').textContent='Listening ahead… '+Math.round(p*100)+'%'});
     fileMarks=fileDet.calls.slice();rt.silent=true;lastT=audio.currentTime;
-    renderChips();drawTL();renderReport({curve:fileDet.curve,calls:fileMarks},fileDur,true,fileName);
+    renderChips();drawTL();
     $('#backNote').textContent=fileMarks.length?'Click a mark to jump to just before it.':'No calls in this one. Clean levels.';
   }catch(e){$('#backNote').textContent='Couldn’t scan ahead in this browser; calls will be marked as it plays.'}
   $('#prog').hidden=true;
@@ -314,7 +288,7 @@ function togglePlay(){if(!fileDur)return;ensureAC();AC.resume();if(audio.paused)
 $('#play').onclick=togglePlay;
 function seek(t,play){if(!fileDur)return;audio.currentTime=clamp(t,0,fileDur-.1);if(play&&audio.paused)togglePlay()}
 audio.onplay=()=>{$('#play').textContent='Pause'};
-audio.onpause=()=>{$('#play').textContent='Play';if(!fileDet&&srcKind==='file'){rt.flush();renderReport({curve:rt.curve,calls:fileMarks},fileDur,true,fileName)}};
+audio.onpause=()=>{$('#play').textContent='Play'};
 audio.onseeked=()=>{lastT=audio.currentTime;rt.reset()};
 function updTime(){$('#time').textContent=fmt(audio.currentTime)+' / '+fmt(fileDur)}
 function renderChips(){
@@ -386,15 +360,14 @@ async function startLive(){
   direct=$('#direct').checked||LOOP.test(label);if(direct)$('#direct').checked=true;
   liveSrc=AC.createMediaStreamSource(stream);attach(liveSrc,false);
   srcKind='live';liveOn=true;liveStart=AC.currentTime;rt=new Detector(direct);
-  $('#goLive').textContent='Stop and get report';$('#empty').hidden=true;
+  $('#goLive').textContent='Stop listening';$('#empty').hidden=true;
   liveMsg(direct?`Listening to ${label}. Level calls are on.`:`Listening to ${label}. That looks like a microphone, so level calls are off. Tick the box if it's really a direct feed.`);
   listDevices();
 }
 function stopLive(){
   if(!liveOn)return;liveOn=false;stream.getTracks().forEach(t=>t.stop());liveSrc.disconnect();liveSrc=null;
-  rt.flush();renderReport({curve:rt.curve,calls:rt.calls},AC.currentTime-liveStart,false,'Live practice');
   srcKind=fileDur?'file':null;rt=new Detector(true);if(fileDet)rt.silent=true;
-  $('#goLive').textContent='Start listening';liveMsg('Stopped. Your report is below.');
+  $('#goLive').textContent='Start listening';liveMsg('Stopped.');
 }
 $('#goLive').onclick=()=>liveOn?stopLive():startLive();
 $('#direct').onchange=e=>{direct=e.target.checked;if(liveOn)rt.levels=direct};
@@ -406,40 +379,6 @@ $('#midi').onclick=async()=>{
     liveMsg('Controller connected: '+ins.map(i=>i.name).join(', ')+'. Your DJ moves with it.')}
   catch(e){liveMsg('Controller access is blocked in this view.')}
 };
-
-/* ---------- report ---------- */
-let RD=null;const rs=$('#rSvg');
-function renderReport(d,dur,seekable,name){
-  const pts=[];d.curve.forEach((e,i)=>{if(e!=null)pts.push([i,e])});
-  if(pts.length<5){$('#rSub').textContent='Play a little longer to get a report.';return}
-  const pk=pts.reduce((a,b)=>b[1]>a[1]?b:a),avg=mean(pts.map(p=>p[1])),E=i=>d.curve[i]??0,good=[],bad=[];
-  good.push({t:pk[0],title:'Peak energy '+pct(pk[1]),sub:'The room at its loudest'});
-  d.calls.filter(c=>c.type==='drop').forEach(c=>{let m=0;for(let i=0;i<15;i++)m=Math.max(m,E(Math.floor(c.t)+i));good.push({t:c.t,title:'Drop landed',sub:'Energy reached '+pct(m)})});
-  let run=0,best=[0,0];pts.forEach(([i,e])=>{run=e>=.62?run+1:0;if(run>best[1])best=[i-run+1,run]});
-  if(best[1]>=30)good.push({t:best[0],title:'Floor held for '+fmt(best[1]),sub:'Energy stayed above 62%'});
-  const lab={clip:'Clipping',high:'High level',close:'Levels close',track:'Hot track change'};
-  d.calls.filter(c=>c.type!=='drop').forEach(c=>bad.push({t:c.t,title:c.title,sub:c.sub}));
-  const drops=d.calls.filter(c=>c.type==='drop').map(c=>c.t);let lastDip=-99;
-  for(const[i,e]of pts){if(i<15||i-lastDip<60)continue;const was=E(i-15);if(was-e>.28&&!drops.some(t=>t>i-20&&t<i+40)){bad.push({t:i-15,title:'Floor cooled off',sub:`Energy fell from ${pct(was)} to ${pct(e)}`});lastDip=i}}
-  const li=a=>a.length?a.sort((x,y)=>x.t-y.t).slice(0,12).map(x=>`<li><button data-t="${x.t}" ${seekable?'':'disabled'}><time>${fmt(x.t)}</time><b>${esc(x.title)}</b><span>${esc(x.sub)}</span></button></li>`).join(''):'<li class="empty">Nothing here.</li>';
-  $('#good').innerHTML=li(good);$('#bad').innerHTML=li(bad);
-  $('#rTitle').textContent=name;
-  $('#rSub').textContent=`${fmt(dur)} long · peak ${pct(pk[1])} at ${fmt(pk[0])} · average ${pct(avg)}`+(seekable?' · tap a moment to hear it':'');
-  RD={pts,pk,len:Math.max(dur,pts.at(-1)[0]+1),calls:d.calls};drawR();
-}
-function drawR(){
-  if(!RD){rs.innerHTML='';return}
-  const W=rs.clientWidth,H=rs.clientHeight,pl=40,pr=14,pt=16,pb=30,n=RD.len,X=s=>pl+s/n*(W-pl-pr),Y=e=>pt+(1-e)*(H-pt-pb);
-  let g=[0,.25,.5,.75,1].map(v=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2f2436"/><text x="${pl-8}" y="${Y(v)+4}" text-anchor="end" fill="#ad9fb3" font-size="12">${v*100}</text>`).join('');
-  const ticks=W<520?3:5;for(let i=0;i<=ticks;i++){const s=n*i/ticks;g+=`<text x="${X(s)}" y="${H-8}" text-anchor="${i?i===ticks?'end':'middle':'start'}" fill="#ad9fb3" font-size="12">${fmt(s)}</text>`}
-  const P=RD.pts,line=P.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
-  const area=line+`L${X(P.at(-1)[0])} ${Y(0)}L${X(P[0][0])} ${Y(0)}Z`;
-  const marks=RD.calls.map(c=>`<rect x="${X(c.t)-1}" y="${Y(0)-10}" width="2" height="10" fill="${COL[c.type]}"/>`).join('');
-  const px=X(RD.pk[0]),py=Y(RD.pk[1]),right=px>W-150;
-  rs.innerHTML=g+`<path d="${area}" fill="rgba(71,194,177,.22)"/><path d="${line}" fill="none" stroke="#47c2b1" stroke-width="2"/>${marks}<circle cx="${px}" cy="${py}" r="6" fill="#ff4d5e" stroke="#120d16" stroke-width="2"/><text x="${right?px-10:px+10}" y="${Math.max(14,py-8)}" text-anchor="${right?'end':'start'}" fill="#f4eef6" font-size="13" font-weight="700">Peak ${pct(RD.pk[1])} · ${fmt(RD.pk[0])}</text><text x="${pl}" y="11" fill="#ad9fb3" font-size="12">Crowd energy</text>`;
-}
-const rro=new ResizeObserver(drawR);rro.observe(rs);
-$('#report').onclick=e=>{const b=e.target.closest('button[data-t]');if(b){seek(+b.dataset.t-4,true);$('#stage').scrollIntoView({behavior:'smooth'})}};
 
 /* ---------- visuals ---------- */
 const VN=['Bars','Ring','Tunnel','Ribbons','Sparks','Horizon','Shapes'];
@@ -487,10 +426,13 @@ const VIEWS={
   drone:t=>{const a=t*.05;return[[Math.sin(a)*8.6,7.5,2+Math.cos(a)*8.5],[0,1.4,-2]]}  // stays inside the walls (x ±9.85)
 };
 let view=store.get('view','drone');if(!VIEWS[view])view='drone';
-$('#views').innerHTML=VK.map((v,i)=>`<button data-v="${v}" aria-pressed="${v===view}">${VL[v]}</button>`).join('');
-let lastViewKey=-99,viewT=0,clock=0;
-function setView(v,user){view=v;if(user)lastViewKey=clock;viewT=0;store.set('view',v);document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))}
-$('#views').onclick=e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v,true)};
+let cycle=store.get('cycle',false),viewT=0,clock=0;   // cycle: rotate cameras every 12 s
+$('#views').innerHTML=VK.map(v=>`<button data-v="${v}">${VL[v]}</button>`).join('')+'<button data-v="cycle" title="Rotate between cameras every 12 seconds (key 6)">Cycle</button>';
+function markViews(){document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==='cycle'?cycle:b.dataset.v===view))}
+function setView(v,user){view=v;viewT=0;store.set('view',v);if(user)setCycle(false);else markViews()}
+function setCycle(on){cycle=on;viewT=0;store.set('cycle',on);if(on)setView(VK[(VK.indexOf(view)+1)%5]);else markViews()}
+$('#views').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.v==='cycle')setCycle(!cycle);else setView(b.dataset.v,true)};
+markViews();
 
 const QS={auto:{pr:1.5,n:220,lasers:1,cap:0},smooth:{pr:1,n:140,lasers:0,cap:0},max:{pr:2,n:260,lasers:1,cap:0},battery:{pr:.75,n:90,lasers:0,cap:1}};
 let Q={},crowdN=220;
@@ -498,7 +440,7 @@ const ledC=document.createElement('canvas');ledC.width=512;ledC.height=256;const
 const cdjC=document.createElement('canvas');cdjC.width=256;cdjC.height=128;const cdjX=cdjC.getContext('2d'),wv=new Float32Array(96);let cdjT=0;
 const DJH=1.64;
 let R=null,S3,cam,hemi,tex,cdjTex,plats,playLeds,mixLeds,strip,djHead,armL,armR,beams,lasers,pls,cones,crowd,rig,P=[];
-try{if(!window.THREE)throw 0;R=new THREE.WebGLRenderer({canvas:$('#club'),antialias:true,powerPreference:'high-performance'})}catch(e){R=null;$('#empty p').textContent='3D isn’t available in this browser, but calls, the timeline, visuals and reports still work.'}
+try{if(!window.THREE)throw 0;R=new THREE.WebGLRenderer({canvas:$('#club'),antialias:true,powerPreference:'high-performance'})}catch(e){R=null;$('#empty p').textContent='3D isn’t available in this browser, but calls, the timeline and visuals still work.'}
 if(R){
   S3=new THREE.Scene();S3.background=new THREE.Color(0x07040a);S3.fog=new THREE.FogExp2(0x0b0612,.035);
   cam=new THREE.PerspectiveCamera(55,1,.1,120);cam.position.set(0,7,14);
@@ -601,7 +543,7 @@ function drawCDJ(playing){   // player screen: scrolling waveform, BPM, track ov
 function upd3D(dt,t,playing){
   if(!R)return;
   const E=club.E,fl=club.fl;
-  if(document.body.classList.contains('club')&&clock-lastViewKey>30&&(viewT+=dt)>12)setView(VK[(VK.indexOf(view)+1)%5]);
+  if(cycle&&(viewT+=dt)>12)setView(VK[(VK.indexOf(view)+1)%5]);
   const[p,l]=VIEWS[view](t),k=1-Math.exp(-dt*1.8);tv[2].lerp(tv[0].set(...p),k);tv[3].lerp(tv[1].set(...l),k);cam.position.copy(tv[2]);cam.lookAt(tv[3]);
   if(playing)plats.forEach(g=>g.rotation.y-=dt*3.49);
   strip.material.color.setHSL(.48+.5*E,.8,.5+fl*.15);
@@ -623,14 +565,15 @@ function upd3D(dt,t,playing){
     const q=P[i],hop=Math.max(0,Math.sin(Math.PI*((club.ph+q.off+1)%1))),y=hop*(E**1.4*.3*q.amp+club.cheer*.22)*(1-club.wince*.7),dip=.035*(.25+E)*(1-hop),sway=Math.sin(t*1.3+q.ph)*.05*(.3+E);
     G.root.position.set(q.x,0,q.z);G.root.rotation.y=q.ry;G.root.scale.setScalar(q.s);
     G.hips.position.y=.84+y-dip;
-    G.chest.rotation.set(club.wince*.18-.08*hop*E,0,sway);           // lean in on the beat, flinch back on clipping
+    const hit=(1-hop)**3;                                              // 1 on the beat, gone by mid-beat: nods and pumps land here
+    G.chest.rotation.set(club.wince*.18-.1*hit*E,0,sway);             // lean in on the beat, flinch back on clipping
     G.torso.scale.set(q.w,1,q.w);
-    G.head.rotation.set(-.22*hop*(.3+E)-club.wince*.15,Math.sin(t*.4+q.ph)*.25,0);
+    G.head.rotation.set(-.28*hit*(.3+E)-club.wince*.15,Math.sin(t*.4+q.ph)*.25,0);
     const u=clamp(clamp((E-q.thr)/.12)+club.cheer)*(1-club.wince);
     for(let k=0;k<2;k++){
       const s=k?1:-1,a=G.arms[k],r=u*(q.one&&!k?.25:1);                 // some people only put one hand up
       a.position.set(s*(.205*q.w+.03),.56,0);
-      a.rotation.set(.12+r*(.3+.2*hop),0,s*(.1+r*2.5+Math.sin(t*2+q.ph+k)*.05*(.3+E)));
+      a.rotation.set(.12+r*(.25+.35*hit),0,s*(.1+r*2.5+Math.sin(t*2+q.ph+k)*.05*(.3+E)));
     }
     G.root.updateMatrixWorld(true);
     C.torso.setMatrixAt(i,G.torso.matrixWorld);C.head.setMatrixAt(i,G.head.matrixWorld);C.hair.setMatrixAt(i,G.head.matrixWorld);
@@ -644,56 +587,21 @@ function upd3D(dt,t,playing){
 /* ---------- club view ---------- */
 function toggleClub(on=!document.body.classList.contains('club')){
   document.body.classList.toggle('club',on);
-  if(on){if(visOn)toggleVis(false);stage.requestFullscreen?.().catch(()=>{});viewT=0;note('Club view','1–5 cameras · S or Esc to leave')}
+  if(on){if(visOn)toggleVis(false);stage.requestFullscreen?.().catch(()=>{});viewT=0;note('Club view','1–5 cameras · 6 cycles · S or Esc to leave')}
   else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
 }
 $('#bClub').onclick=()=>toggleClub();$('#exitClub').onclick=e=>{e.stopPropagation();toggleClub(false)};
 let chipT=0;stage.addEventListener('click',()=>{if(document.body.classList.contains('club')){$('#exitChip').classList.add('show');clearTimeout(chipT);chipT=setTimeout(()=>$('#exitChip').classList.remove('show'),2500)}});
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement){if(document.body.classList.contains('club'))toggleClub(false);if(visOn)toggleVis(false)}});
 
-/* ---------- clips ---------- */
-let rec=null,clipBlob=null,clipUrl=null,clipType='';
-const dlP=(window.claude&&claude.use)?claude.use('downloads').catch(()=>null):Promise.resolve(null);
-function startClip(){
-  if(rec)return;
-  if(!AC||!(liveOn||(srcKind==='file'&&!audio.paused))){note('Start a set first','Clips record the next 20 seconds');return}
-  if(!R||!window.MediaRecorder){note('Clips aren’t supported in this browser');return}
-  const W=720,H=1280,cc=document.createElement('canvas');cc.width=W;cc.height=H;
-  const st=cc.captureStream(30);recDest.stream.getAudioTracks().forEach(t=>st.addTrack(t));
-  const mime=['video/mp4;codecs=avc1,mp4a','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
-  let mr;try{mr=new MediaRecorder(st,mime?{mimeType:mime,videoBitsPerSecond:4e6}:{})}catch(e){note('Clips aren’t supported in this browser');return}
-  const chunks=[];mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
-  mr.onstop=()=>{clipType=mr.mimeType||mime||'video/webm';clipBlob=new Blob(chunks,{type:clipType});st.getVideoTracks().forEach(t=>t.stop());rec=null;$('#bClip').innerHTML='Clip <kbd>C</kbd>';openClip()};
-  rec={mr,x:cc.getContext('2d'),W,H,t0:performance.now()};mr.start(500);setTimeout(()=>mr.state!=='inactive'&&mr.stop(),20000);
-  note('Recording a clip','20 seconds, vertical');
-}
-function clipFrame(){
-  const c=$('#club'),cw=c.width,ch=c.height,x=rec.x;let sw=ch*9/16,sh=ch,sx=(cw-sw)/2,sy=0;if(sw>cw){sw=cw;sh=cw*16/9;sx=0;sy=(ch-sh)/2}
-  x.drawImage(c,sx,sy,sw,sh,0,0,rec.W,rec.H);
-  const g=x.createLinearGradient(0,rec.H-220,0,rec.H);g.addColorStop(0,'rgba(18,13,22,0)');g.addColorStop(1,'rgba(18,13,22,.85)');x.fillStyle=g;x.fillRect(0,rec.H-220,rec.W,220);
-  x.fillStyle='#f4eef6';x.font='800 54px Archivo, sans-serif';x.fillText('Crowd '+pct(club.E),40,rec.H-70);
-  const left=20-(performance.now()-rec.t0)/1000;$('#bClip').textContent='Recording '+Math.max(0,Math.ceil(left))+'s';
-}
-function openClip(){if(clipUrl)URL.revokeObjectURL(clipUrl);clipUrl=URL.createObjectURL(clipBlob);$('#clipV').src=clipUrl;$('#clipMsg').textContent='';$('#clipBox').hidden=false}
-$('#clipClose').onclick=()=>{$('#clipBox').hidden=true;$('#clipV').pause()};
-$('#clipSave').onclick=async()=>{
-  const name='floorcheck-clip-'+new Date().toTimeString().slice(0,8).replace(/:/g,'')+(clipType.includes('mp4')?'.mp4':'.webm');
-  try{const d=await Promise.race([dlP,new Promise(r=>setTimeout(()=>r(null),1500))]);
-    if(d){try{await d.save({filename:name,data:clipBlob})}catch(e){if(/abort|declin|cancel/i.test(e&&(e.name+e.message)))throw e;await d.save({filename:name,data:new Uint8Array(await clipBlob.arrayBuffer())})}$('#clipMsg').textContent='Saved as '+name;return}}
-  catch(e){$('#clipMsg').textContent='Save was cancelled.';return}
-  const a=document.createElement('a');a.href=clipUrl;a.download=name;document.body.append(a);a.click();a.remove();
-  $('#clipMsg').textContent='If nothing downloaded, right-click the video and choose Save video as.';
-};
-$('#bClip').onclick=startClip;
-
 /* ---------- keys ---------- */
 addEventListener('keydown',e=>{
   if(e.target.closest('input,select,textarea')||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
-  if(k==='v')toggleVis();else if(k==='s')toggleClub();else if(k==='c')startClip();
+  if(k==='v')toggleVis();else if(k==='s')toggleClub();
   else if(k===' '&&fileDur&&!liveOn){e.preventDefault();togglePlay()}
-  else if(k==='escape'){if(visOn)toggleVis(false);if(document.body.classList.contains('club'))toggleClub(false);$('#clipBox').hidden=true}
-  else if(/^[1-7]$/.test(k)){const n=+k-1;if(visOn)setStyle(n);else if(n<5)setView(VK[n],true)}
+  else if(k==='escape'){if(visOn)toggleVis(false);if(document.body.classList.contains('club'))toggleClub(false)}
+  else if(/^[1-7]$/.test(k)){const n=+k-1;if(visOn)setStyle(n);else if(n<5)setView(VK[n],true);else if(n===5)setCycle(!cycle)}
 });
 
 /* ---------- main loop ---------- */
@@ -726,7 +634,6 @@ function frame(now){
   club.fl*=Math.exp(-dt*6);club.cheer=Math.max(0,club.cheer-dt*.4);club.wince=Math.max(0,club.wince-dt*.5);club.strobe=Math.max(0,club.strobe-dt*1.6);club.djHit=Math.max(0,club.djHit-dt*2);
   A.e=club.E;A.fl=RM?club.fl*.3:club.fl;A.t=t;A.dt=dt;
   upd3D(dt,t,playing);
-  if(rec)clipFrame();
   if(visOn){drawVis(visX,visC.width,visC.height,vStyle,A,visS);if(now-hintT>3000)$('#visHint').style.opacity=0}
   if(now-hudT>100){hudT=now;
     $('#eBar').style.width=pct(club.E);$('#eNum').textContent=pct(club.E);

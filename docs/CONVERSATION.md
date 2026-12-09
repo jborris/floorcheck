@@ -57,6 +57,13 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - `claude --teleport session_01P9UsZXymG5hqq9UJGfEx9y` failed: first because it wasn't run from a git checkout (git wasn't installed), then "Invalid session id", because this session started as a claude.ai chat and can't be teleported.
 - Resolution: this log plus `CLAUDE.md` in the repo, so a new Claude Code session has the full context.
 
+## 5. Deployed, then refined in Claude Code (2026-12-08)
+- Deployed to Cosmos (container `floorcheck`, host port 8090, route floorcheck.btunet.com with Cosmos login) and added to the Cloudflare "cosmos" tunnel.
+- "Screen goes blank": the Drone camera orbited outside the side walls; orbit pulled inside. Instanced crowd meshes set `frustumCulled=false` (r128 culls them by the base geometry at the origin).
+- People rebuilt as jointed figures (torso, legs, head with hair, arms with hands); turntables replaced by generic CDJ-style players and a two-channel mixer (no brand names).
+- "Not on beat": not performance (120 fps either way); nods, leans and fist pumps peaked mid-beat. They now land on the beat.
+- Removed at the user's request: the set report (what worked / what didn't) and clips. Added a Cycle button (key 6) next to the cameras.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.
