@@ -1,0 +1,5 @@
+services:
+  floorcheck:
+    image: ghcr.io/jborris/floorcheck:latest
+    container_name: floorcheck
+    restart: unless-stopped
