@@ -64,6 +64,13 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - "Not on beat": not performance (120 fps either way); nods, leans and fist pumps peaked mid-beat. They now land on the beat.
 - Removed at the user's request: the set report (what worked / what didn't) and clips. Added a Cycle button (key 6) next to the cameras.
 
+## 6. Beat tracking and input level (2026-12-08, evening)
+- White noise made the crowd bounce: beats were any low-band bump and energy was mostly loudness.
+- Mic "stops and starts", then per-kick detection replaced by a BeatTracker (spectral flux over ~6 s, autocorrelation tempo, fine period/phase search against kick-like onsets, confidence needs a stable tempo). The crowd dances on its beat grid. Verified with the user's room mic: locked on the kick; at a set 124 BPM it reads 123.9-124.0.
+- Main-thread ScriptProcessor dropped audio under 3D load and read ~0.5% fast; the tracker is fed from an AudioWorklet.
+- Physical line-in "doesn't dance / stops and starts": tracking was fine, but crowd energy and the silence gate used fixed dBFS (-34 / -55), and line-in sits 30+ dB lower than a boosted mic. Energy and silence are now relative to the input's running level; level calls still use real dBFS. Tested with the user's track at -30/-45/-55 dB: crowd 86-99% (was 0-55%).
+- Logo feature: Load logo / placement / Remove, stored in IndexedDB, fit-and-center, never stretched.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.

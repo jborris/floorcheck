@@ -245,7 +245,7 @@ class BeatTracker{
 /* ---------- call detector: fed ~50 ms frames of peak, rms and bass rms; tempo and steadiness come from a BeatTracker ---------- */
 class Detector{
   constructor(levels=true,bt=null){this.levels=levels;this.bt=bt;this.silent=false;this.reset()}   // bt: tracker for file scans; live uses the shared BT
-  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],energy:.1,bassFast:-60,bassPow:0,bassLong:null,breakS:0,inBreak:false,bpm:0,conf:0,lastDrop:-99,peakDb:-90,rmsDb:-90})}
+  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],energy:.1,bassFast:-60,bassPow:0,bassLong:null,breakS:0,inBreak:false,bpm:0,conf:0,lastDrop:-99,peakDb:-90,rmsDb:-90,ref:null})}
   call(t,type,title,sub){if(t-(this.last[type]??-1e9)<CD[type])return null;this.last[type]=t;const c={t,type,title,sub};this.calls.push(c);return c}
   push(fr,dt){
     const out=[],t=fr.t,pk=dB(fr.peak),r=dB(fr.rms),b=dB(fr.bass);
@@ -253,7 +253,10 @@ class Detector{
     const s=Math.floor(t);
     if(!this.cur||this.cur.s!==s){if(this.cur)this.endSec(this.cur,out);this.cur={s,p:0,bp:0,n:0}}
     const c=this.cur;c.p+=fr.rms*fr.rms;c.bp+=fr.bass*fr.bass;c.n++;
-    const live=r>-55;
+    // ref: the input's own running level (rises in ~2 s, falls over ~30 s). A line-in can sit 30 dB under a boosted mic,
+    // so "is something playing" and how loud the room feels are judged against it; level calls still use real dBFS
+    if(r>-80)this.ref=this.ref==null?r:this.ref+(r-this.ref)*Math.min(1,dt/(r>this.ref?2:30));
+    const live=r>-80&&r>(this.ref??r)-30;
     if(this.levels&&live){
       if(fr.peak>=.989)this.clipT.push(t);else if(pk>-1)this.closeT.push(t);
       this.clipT=this.clipT.filter(x=>t-x<1);this.closeT=this.closeT.filter(x=>t-x<4);
@@ -263,7 +266,7 @@ class Detector{
     const B=this.bt||BT;this.bpm=B?B.bpm:0;this.conf=B?B.conf:0;
     this.bassPow+=(fr.bass*fr.bass-this.bassPow)*Math.min(1,dt/.4);this.bassFast=10*Math.log10(Math.max(this.bassPow,1e-12));
     if(this.inBreak&&this.bassLong!=null&&this.bassFast>this.bassLong-4&&live){this.inBreak=false;this.breakS=0;this.lastDrop=t;out.push(this.call(t,'drop','Drop landed','The floor felt that'))}
-    const loud=clamp((r+34)/24),punch=this.bassLong==null?.5:clamp((this.bassFast-this.bassLong+10)/12),groove=this.conf;
+    const loud=clamp((r-(this.ref??r)+12)/12),punch=this.bassLong==null?.5:clamp((this.bassFast-this.bassLong+10)/12),groove=this.conf;
     let target=live?(.45*loud+.35*punch+.2*groove)*(.4+.6*this.conf):0;   // loud but beatless (noise, talk) keeps the room cool
     if(this.inBreak)target*=.6;
     if(t-this.lastDrop<8)target=Math.min(1,target+.25);
@@ -275,7 +278,7 @@ class Detector{
     const r=dB(Math.sqrt(c.p/c.n)),b=dB(Math.sqrt(c.bp/c.n)),S=this.secs;
     S.push({r,b});if(S.length>40)S.shift();
     this.curve[c.s]=+this.energy.toFixed(3);
-    if(r<-50){this.breakS=0;return}
+    if(r<-80||(this.ref!=null&&r<this.ref-30)){this.breakS=0;return}
     if(this.bassLong==null)this.bassLong=b;else if(!this.inBreak)this.bassLong+=(b-this.bassLong)*.06;
     if(b<this.bassLong-9){this.breakS++;if(this.breakS>=4)this.inBreak=true}else if(!this.inBreak)this.breakS=0;
     if(this.inBreak&&this.breakS>120){this.inBreak=false;this.breakS=0;this.bassLong=b}
