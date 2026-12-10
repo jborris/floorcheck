@@ -32,6 +32,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:10px
 .tabs{display:flex;gap:4px;background:var(--panel);padding:4px;border-radius:12px;border:1px solid var(--line)}
 .tabs button{border:0;background:none;min-height:38px}.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .sp{flex:1}
+header .dim2{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--dim);white-space:nowrap}
+#room{width:110px;accent-color:var(--teal);cursor:pointer}#roomV{width:4.5ch;text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:700px){header kbd{display:none}.brand{font-size:20px}}
 </style>
 <header>
@@ -40,6 +42,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:10px
   <div class="sp"></div>
   <button id="bVis">Visuals <kbd>V</kbd></button>
   <button id="bClub">Club view <kbd>S</kbd></button>
+  <label class="dim2" title="Room light. Double-click for the default">Room light <input type="range" id="room" min="0" max="150" step="5"><output id="roomV"></output></label>
   <select id="qual" aria-label="Quality"><option value="auto">Auto</option><option value="smooth">Smooth</option><option value="max">Max visuals</option><option value="battery">Battery saver</option></select>
 </header>
 
@@ -478,7 +481,7 @@ const band=(f,a,b)=>{let s=0;for(let i=a;i<b;i++)s+=f[i];return s/(b-a)/255};
 function drawVis(x,W,H,st,A,S){
   const h=(A.t*14+(S.h0||0))%360,e=A.e,fl=A.fl,m=Math.min(W,H),fade=a=>{x.globalCompositeOperation='source-over';x.fillStyle=`rgba(10,6,16,${a})`;x.fillRect(0,0,W,H)};
   x.lineCap='round';
-  if(st===0){fade(.5);const n=40,bw=W/n;for(let i=0;i<n;i++){const a=Math.floor(2*300**(i/n)),b=Math.max(a+1,Math.floor(2*300**((i+1)/n))),bh=band(A.f,a,b)*H*.48*(.7+e*.5);x.fillStyle=`hsl(${h+i*4},85%,${50+fl*25}%)`;x.fillRect(i*bw+bw*.15,H/2-bh,bw*.7,bh*2+1)}}
+  if(st===0){fade(.5);const n=40,bw=W/n;for(let i=0;i<n;i++){const a=Math.floor(2*300**(i/n)),b=Math.max(a+1,Math.floor(2*300**((i+1)/n))),bh=band(A.f,a,b)*H*.8*(.7+e*.5);x.fillStyle=`hsl(${h+i*4},85%,${50+fl*25}%)`;x.fillRect(i*bw+bw*.15,H-bh-2,bw*.7,bh+2)}}
   else if(st===1){fade(.25);x.save();x.translate(W/2,H/2);x.rotate(A.t*.2);const r0=m*.16*(1+fl*.25),n=90;x.lineWidth=Math.max(1.5,m/160);for(let i=0;i<n;i++){const v=A.f[2+Math.floor(i/n*300)]/255,a=i/n*6.283;x.strokeStyle=`hsl(${h+i*2},90%,60%)`;x.beginPath();x.moveTo(Math.cos(a)*r0,Math.sin(a)*r0);x.lineTo(Math.cos(a)*(r0+v*m*.32),Math.sin(a)*(r0+v*m*.32));x.stroke()}x.restore()}
   else if(st===2){fade(.35);S.z=(S.z||0)+A.dt*(.4+e*1.6);const n=12;x.lineWidth=Math.max(1,m/200)*(1+band(A.f,1,8)*3);for(let i=0;i<n;i++){const k=((i+S.z)%n)/n,s=k*k;x.strokeStyle=`hsla(${h+i*18},85%,60%,${k})`;x.save();x.translate(W/2,H/2);x.rotate(k*.6+A.t*.1);x.strokeRect(-W*s*.7,-H*s*.7,W*s*1.4,H*s*1.4);x.restore()}}
   else if(st===3){fade(.2);x.lineWidth=Math.max(1.5,m/140);for(let k=0;k<4;k++){x.strokeStyle=`hsla(${h+k*40},90%,62%,.8)`;x.beginPath();const amp=H*.32*(.4+e);for(let i=0;i<=64;i++){const y=H/2+(A.w[(i*30+k*7)%2048]||0)*amp+Math.sin(i*.2+A.t*(1+k*.3))*H*.05*(k-1.5);i?x.lineTo(i/64*W,y):x.moveTo(0,y)}x.stroke()}}
@@ -541,6 +544,13 @@ function compose(x,W,H,src){   // logo behind the visuals: dark floor, logo, the
 }
 const cdjC=document.createElement('canvas');cdjC.width=256;cdjC.height=128;const cdjX=cdjC.getContext('2d'),wv=new Float32Array(96);let cdjT=0;
 const DJH=1.64;
+// room light level in % (ambient + the three color washes); beams, lasers, strobe, DJ light and LED wall are not scaled
+const ROOM0=70;let ROOM=ROOM0/100;
+function setRoom(v){v=Number.isFinite(+v)?clamp(+v,0,150):ROOM0;ROOM=v/100;$('#room').value=v;$('#roomV').textContent=v+'%';store.set('room',v)}
+setRoom(store.get('room',ROOM0));
+$('#room').oninput=e=>setRoom(e.target.value);
+$('#room').onpointerup=e=>e.target.blur();   // hand the keyboard shortcuts back after a drag
+$('#room').ondblclick=()=>setRoom(ROOM0);
 let R=null,S3,cam,hemi,tex,cdjTex,plats,playLeds,mixLeds,strip,djHead,armL,armR,beams,lasers,pls,cones,crowd,rig,P=[];
 try{if(!window.THREE)throw 0;R=new THREE.WebGLRenderer({canvas:$('#club'),antialias:true,powerPreference:'high-performance'})}catch(e){R=null;$('#empty p').textContent='3D isn’t available in this browser, but calls, the timeline and visuals still work.'}
 if(R){
@@ -606,9 +616,18 @@ if(R){
   pls=[[0xff4d5e,-5,5.5,0],[0x47c2b1,5,5.5,0],[0x8a6cff,0,5.5,5]].map(([c,x,y,z])=>{const l=new THREE.PointLight(c,1,20,1.5);l.position.set(x,y,z);S3.add(l);return l});
   const wash=new THREE.PointLight(0xffd9c0,.9,10,1.5);wash.position.set(0,4.5,-3.6);S3.add(wash);
   // crowd
-  let tries=0;while(P.length<260&&tries<9000){tries++;const x=(Math.random()*2-1)*7.6,z=-3.3+Math.random()*12;if(P.some(q=>(q.x-x)**2+(q.z-z)**2<.36))continue;
-    P.push({x,z,s:.9+Math.random()*.2,w:.88+Math.random()*.28,ry:(Math.random()-.5)*.7,one:Math.random()<.35,amp:.6+Math.random()*.6,thr:.42+Math.random()*.45,ph:Math.random()*6.28,off:(Math.random()-.5)*.16})}
-  P.sort((a,b)=>a.z-b.z);
+  // forward is -z at ry 0 (toward the booth). sg: which foot leads; mv: current move, g: how big they dance it, v: eased blend of moves
+  const person=(x,z,ry)=>({x,z,ry,s:.9+Math.random()*.2,w:.88+Math.random()*.28,one:Math.random()<.35,amp:.6+Math.random()*.6,ph:Math.random()*6.28,off:(Math.random()-.5)*.16,
+    sg:Math.random()<.5?1:-1,zs:z,mate:null,mv:0,g:1,gs:1,next:Math.random()*12,v:[1,0,0,0],up:false,u:0,upT:0});
+  const free=(x,z)=>Math.abs(x)<7.6&&z>-3.3&&z<8.7&&!P.some(q=>(q.x-x)**2+(q.z-z)**2<.36);
+  // about a third of the floor dances in couples, face to face
+  for(let k=0,tries=0;k<42&&tries<3000;tries++){
+    const x=(Math.random()*2-1)*7.6,z=-3.3+Math.random()*12,a=Math.random()*6.28,dx=Math.sin(a)*.38,dz=Math.cos(a)*.38;
+    if(!free(x-dx,z-dz)||!free(x+dx,z+dz))continue;
+    const p=person(x-dx,z-dz,a+Math.PI),q=person(x+dx,z+dz,a);p.mate=q;q.mate=p;p.zs=q.zs=z;q.sg=-p.sg;q.off=p.off+(Math.random()-.5)*.05;P.push(p,q);k++;
+  }
+  for(let tries=0;P.length<260&&tries<9000;tries++){const x=(Math.random()*2-1)*7.6,z=-3.3+Math.random()*12;if(free(x,z))P.push(person(x,z,(Math.random()-.5)*.9))}
+  P.sort((a,b)=>a.zs-b.zs);   // couples stay adjacent, so lower quality settings drop them together
   // r128 culls an InstancedMesh by its base geometry at the origin, which drops the whole crowd at some camera angles: never cull
   const N=P.length,mk=(g,n,r=.8)=>{const m=new THREE.InstancedMesh(g,std(0xffffff,{roughness:r}),n);m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.frustumCulled=false;S3.add(m);return m};
   crowd={torso:mk(torsoG,N),head:mk(headG,N,.6),hair:mk(hairG,N,.95),leg:mk(legG,2*N),arm:mk(armG,2*N),hand:mk(handG,2*N,.6)};
@@ -645,6 +664,23 @@ function drawCDJ(playing){   // player screen: scrolling waveform, BPM, track ov
   const pr=fileDur&&!liveOn?clamp(audio.currentTime/fileDur):0;
   x.fillStyle='#16324f';x.fillRect(8,106,240,12);x.fillStyle='#2f8cff';x.fillRect(8,106,240*pr,12);x.fillStyle='#fff';x.fillRect(8+240*pr,102,2,20);
 }
+// who has their hands up: never more than 30% of the people shown (arms on the way down still count), and the faces keep changing
+const ARMS_MAX=.3;
+function pickArms(n,dt,E){
+  let act=0;const cap=Math.floor(n*ARMS_MAX),want=Math.floor(cap*Math.max(clamp((E-.45)/.4),clamp(club.cheer*2)));
+  for(let i=0;i<n;i++){const q=P[i];q.upT-=dt;if(q.up&&q.upT<0){q.up=false;q.upT=2+Math.random()*7}if(q.up||q.u>.05)act++}
+  for(let k=Math.ceil(dt*(club.cheer>.2?400:90));k>0;k--){
+    const q=P[Math.random()*n|0];
+    if(act<want&&!q.up&&q.u<=.05&&(q.upT<0||club.cheer>.2)){q.up=true;q.upT=3+Math.random()*7;act++}
+    else if(act>want&&q.up&&Math.random()<.15){q.up=false;q.upT=2+Math.random()*5}
+  }
+}
+let beats=0,lastPh=0;   // whole beats so far, so steps can alternate left and right
+// moves: 0 bounce, 1 side step, 2 twist, 3 low groove. Everyone switches on their own beat, couples switch together
+function newMove(q){
+  const r=Math.random(),w=q.mate?[.2,.6,.9]:[.35,.6,.8];q.mv=r<w[0]?0:r<w[1]?1:r<w[2]?2:3;q.g=.6+Math.random()*.75;q.next=beats+4*(1+(Math.random()*5|0))+(q.mate?0:Math.random()*4|0);
+  if(q.mate){q.mate.mv=q.mv;q.mate.g=q.g*(.85+Math.random()*.3);q.mate.next=q.next}
+}
 function upd3D(dt,t,playing){
   if(!R)return;
   const E=club.E,fl=club.fl;
@@ -661,24 +697,35 @@ function upd3D(dt,t,playing){
   ledVX.globalAlpha=1;drawVis(ledVX,512,256,vStyle,A,ledS);compose(ledX,1024,512,ledV);tex.needsUpdate=true;
   beams.forEach((b,i)=>{const sw=.45*(.35+E);b.rotation.set(Math.sin(t*.7+i)*sw,0,Math.cos(t*.5+i*1.3)*sw);b.material.opacity=.04+.1*E+.08*fl;b.material.color.setHSL(((t*.03+i*.12+club.hue)%1),.85,.55)});
   lasers.forEach((m,i)=>{const on=Q.lasers&&E>.62;m.visible=on;if(on){m.rotation.set(.16+Math.sin(t*1.3+i)*.08,(i-4.5)*.11+Math.sin(t*.8)*.25,0);m.material.opacity=clamp((E-.62)*3)*(.5+.5*fl)}});
-  pls.forEach((L,i)=>{L.intensity=.5+E*1.8+fl*.8;L.color.setHSL((club.hue+i*.33)%1,.8,.55)});
+  pls.forEach((L,i)=>{L.intensity=ROOM*(.5+E*1.8+fl*.8);L.color.setHSL((club.hue+i*.33)%1,.8,.55)});
   cones.forEach(c=>c.scale.setScalar(1+fl*.12*(.3+E)));
   const strobeOn=!RM&&club.strobe>.05&&Math.sin(t*50)>0;
-  hemi.intensity=.35+fl*.2*E+(strobeOn?1.4*club.strobe:0);
-  const n=crowdN,C=crowd,G=rig;
+  hemi.intensity=ROOM*(.35+fl*.2*E)+(strobeOn?1.4*club.strobe:0);
+  const n=crowdN,C=crowd,G=rig,gv=club.gv,ez=1-Math.exp(-dt*4);
+  if(club.ph<lastPh-.5)beats++;else if(club.ph>lastPh+.5)beats--;lastPh=club.ph;
+  pickArms(n,dt,E);
   for(let i=0;i<n;i++){
-    const q=P[i],hop=Math.max(0,Math.sin(Math.PI*((club.ph+q.off+1)%1))),gv=club.gv,y=hop*(E**1.4*.3*q.amp*gv+club.cheer*.22)*(1-club.wince*.7),dip=.035*(.25+E)*(1-hop)*gv,sway=Math.sin(t*1.3+q.ph)*.05*(.3+E);
-    G.root.position.set(q.x,0,q.z);G.root.rotation.y=q.ry;G.root.scale.setScalar(q.s);
-    G.hips.position.y=.84+y-dip;
+    const q=P[i],m=q.mate;
+    if(beats>=q.next)newMove(q);
+    for(let k=0;k<4;k++)q.v[k]+=((q.mv===k?1:0)-q.v[k])*ez;
+    q.gs+=(q.g-q.gs)*ez;
+    const[vb,vs,vt,vl]=q.v,big=q.gs*gv*(.35+.65*E);
+    const hop=Math.max(0,Math.sin(Math.PI*((club.ph+q.off+1)%1))),lr=q.sg*Math.cos(Math.PI*(beats+club.ph+q.off));   // lr: full left or right on each beat
+    const y=hop*(E**1.4*.3*q.amp*q.gs*gv*(vb+.4*vs+.3*vt+.12*vl)+club.cheer*.22)*(1-club.wince*.7),dip=(.035+.03*vl)*(.25+E)*(1-hop)*gv;
+    const side=lr*big*(.1*vs+.035*vl+.02*vt),wander=Math.sin(t*.23+q.ph)*(m?.08:.3);
+    G.root.position.set(q.x,0,q.z);G.root.rotation.y=q.ry+wander;G.root.scale.setScalar(q.s);
+    G.hips.position.set(side,.84+y-dip,0);G.hips.rotation.y=-lr*big*.16*vt;
+    G.legs[0].rotation.z=G.legs[1].rotation.z=-Math.asin(side/.84);       // feet stay planted while the hips move over them
     const hit=(1-hop)**3*gv;                                              // 1 on the beat, gone by mid-beat: nods and pumps land here
-    G.chest.rotation.set(club.wince*.18-.1*hit*E,0,sway);             // lean in on the beat, flinch back on clipping
+    G.chest.rotation.set(club.wince*.18-.1*hit*E*(1+vl),lr*big*(.42*vt+.1*vs),Math.sin(t*1.3+q.ph)*.05*(.3+E)-lr*big*(.1*vs+.05*vl));
     G.torso.scale.set(q.w,1,q.w);
-    G.head.rotation.set(-.28*hit*(.3+E)-club.wince*.15,Math.sin(t*.4+q.ph)*.25,0);
-    const u=clamp(clamp((E-q.thr)/.12)+club.cheer)*(1-club.wince);
+    G.head.rotation.set(-.28*hit*(.3+E)*(.7+.3*q.gs+.5*vl)-club.wince*.15,Math.sin(t*.4+q.ph)*(m?.08:.28)-lr*big*.25*vt,lr*big*.1*vs);
+    q.u+=clamp((q.up&&club.wince<.25?1:0)-q.u,-dt*(club.wince>.25?5:2.5),dt*3.5);   // clipping: hands drop
+    const u=q.u*q.u*(3-2*q.u);
     for(let k=0;k<2;k++){
-      const s=k?1:-1,a=G.arms[k],r=u*(q.one&&!k?.25:1);                 // some people only put one hand up
+      const s=k?1:-1,a=G.arms[k],r=u*(q.one&&!k?.1:1),dn=1-r;            // some people only put one hand up
       a.position.set(s*(.205*q.w+.03),.56,0);
-      a.rotation.set(.12+r*(.25+.35*hit),0,s*(.1+r*2.5+Math.sin(t*2+q.ph+k)*.05*(.3+E)));
+      a.rotation.set(.12+r*(.25+.35*hit)+dn*((m?.38:.12)*(.3+E)+s*lr*big*(.3*vt+.22*vs+.12*vb)+.25*hit*E*vl),0,s*(.1+r*2.5+Math.sin(t*2+q.ph+k)*.05*(.3+E)+dn*.12*hop*E*vb));
     }
     G.root.updateMatrixWorld(true);
     C.torso.setMatrixAt(i,G.torso.matrixWorld);C.head.setMatrixAt(i,G.head.matrixWorld);C.hair.setMatrixAt(i,G.head.matrixWorld);

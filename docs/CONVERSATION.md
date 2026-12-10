@@ -71,6 +71,14 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - Physical line-in "doesn't dance / stops and starts": tracking was fine, but crowd energy and the silence gate used fixed dBFS (-34 / -55), and line-in sits 30+ dB lower than a boosted mic. Energy and silence are now relative to the input's running level; level calls still use real dBFS. Tested with the user's track at -30/-45/-55 dB: crowd 86-99% (was 0-55%).
 - Logo feature: Load logo / placement / Remove, stored in IndexedDB, fit-and-center, never stretched.
 
+## 7. Crowd variety, rising bars, room light (2026-12-09)
+- v1.0 tag = the version where the user confirmed beat detection was good.
+- Arms up: never more than 30% of the people shown, even on drops (`ARMS_MAX`, `pickArms`); who has them up rotates. On clipping they drop fully.
+- About a third of the floor dances as couples, face to face, mirrored and changing moves together.
+- Four moves (bounce, side step, twist, low groove), switched per person at random beat counts and sizes; all still land on the beat grid. The user especially liked the arm swing.
+- Bars visual rises from the bottom edge instead of growing from the middle.
+- Room light slider in the header (0-150%, default 70%, saved per browser): scales ambient and the three color washes only, not beams, lasers, strobe, DJ light or LED wall.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.
