@@ -79,6 +79,14 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - Bars visual rises from the bottom edge instead of growing from the middle.
 - Room light slider in the header (0-150%, default 70%, saved per browser): scales ambient and the three color washes only, not beams, lasers, strobe, DJ light or LED wall.
 
+## 8. Lifelike people (2026-12-11)
+- "Less like Lego": people rebuilt from lofted shapes (rings of [y, rx, rz, cz]) with elbows, knees, hands, shoes, faces, seven hairstyles plus bald, male/female builds and mixed clothes. Still one self-contained file; stylized on purpose (real character models would mean big downloads, licences and redoing the dancing).
+- Each person is a list of [part, rig joint, color]; each part is one InstancedMesh. Vertex colors multiply the person's color, so one head mesh carries eyes, brows and lips. Hair is the skull grown outward above a hairline.
+- Legs are solved so the ankle lands on its spot on the floor: knees flex on the beat, feet stay planted.
+- The DJ is built from the same parts. Never store state as `.up` on an Object3D (it is a Vector3): that made the DJ's arms vanish.
+- Side stage camera moved in front of the speaker stack, which used to black out half the view.
+- Speed, uncapped, RTX 3080, Max visuals, Drone view: 79 fps (v1.1: 97). No simpler far-away bodies yet; add them if a weaker device struggles.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.
