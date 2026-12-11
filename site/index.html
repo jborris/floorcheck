@@ -65,9 +65,15 @@ header .dim2{display:flex;align-items:center;gap:8px;min-height:44px;font-size:1
 .pri{background:var(--red);border-color:var(--red);color:#fff}
 #exitChip{position:absolute;top:14px;right:14px;display:none}
 body.club #stage{position:fixed;inset:0;height:100%;z-index:50}
-body.club #hud,body.club #views,body.club #calls,body.club #empty{display:none}
-body.club #exitChip.show{display:block}
+body.club #hud,body.club #calls,body.club #empty{display:none}
+body.club #exitChip{display:block}
 @media(max-width:600px){#views{position:static;max-width:none;padding:8px;justify-content:flex-start;background:var(--bg)}#stage{display:flex;flex-direction:column;justify-content:flex-end}#hud{bottom:56px}}
+/* full screen: cameras and Exit show when the mouse moves or the screen is tapped (body.ctl), then fade with the cursor */
+body.club #views{position:absolute;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));max-width:none;justify-content:center;padding:0 12px;background:none}
+body.club #views button,#exitChip button,#visExit{min-height:44px;padding:0 14px;font-size:15px;background:rgba(18,13,22,.85)}body.club #views button[aria-pressed=true]{background:var(--ink)}
+body.club #views,body.club #exitChip,#visExit{transition:opacity .25s,visibility .25s}
+body.club:not(.ctl) #views,body.club:not(.ctl) #exitChip,body:not(.ctl) #visExit{opacity:0;visibility:hidden}
+body.club:not(.ctl) #stage,body:not(.ctl) #vis{cursor:none}
 </style>
 <section id="stage">
   <canvas id="club" aria-label="3D club whose crowd reacts to the audio"></canvas>
@@ -144,7 +150,7 @@ body.club #exitChip.show{display:block}
 <section class="band" id="help">
   <div><h3>Keys</h3><dl>
     <dt><kbd>V</kbd></dt><dd>Visuals full screen; <kbd>1</kbd>–<kbd>7</kbd> pick a style</dd>
-    <dt><kbd>S</kbd></dt><dd>Club view, no buttons; <kbd>1</kbd>–<kbd>5</kbd> pick a camera</dd>
+    <dt><kbd>S</kbd></dt><dd>Club view. Move the mouse or tap for cameras and Exit; <kbd>1</kbd>–<kbd>5</kbd> pick a camera</dd>
     <dt><kbd>6</kbd></dt><dd>Cycle between cameras every 12 seconds</dd>
     <dt><kbd>Space</kbd></dt><dd>Play or pause a recording</dd>
     <dt><kbd>Esc</kbd></dt><dd>Leave full screen</dd></dl></div>
@@ -154,9 +160,10 @@ body.club #exitChip.show{display:block}
 
 <style>
 #vis{position:fixed;inset:0;z-index:60;background:#0a0610}#vis[hidden]{display:none}#visC{width:100%;height:100%;display:block}
+#visExit{position:absolute;top:14px;right:14px}
 #visHint{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);background:rgba(18,13,22,.85);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:14px;transition:opacity .6s;white-space:nowrap}
 </style>
-<div id="vis" hidden><canvas id="visC"></canvas><div id="visHint"></div></div>
+<div id="vis" hidden><canvas id="visC"></canvas><div id="visHint"></div><button id="visExit">Exit visuals</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -826,11 +833,25 @@ kv('logo').then(b=>b&&setLogo(b,false)).catch(()=>{});
 /* ---------- club view ---------- */
 function toggleClub(on=!document.body.classList.contains('club')){
   document.body.classList.toggle('club',on);
-  if(on){if(visOn)toggleVis(false);stage.requestFullscreen?.().catch(()=>{});viewT=0;note('Club view','1–5 cameras · 6 cycles · S or Esc to leave')}
+  if(on){if(visOn)toggleVis(false);stage.requestFullscreen?.().catch(()=>{});viewT=0;showCtl();note('Club view','1–5 cameras · 6 cycles · S or Esc to leave')}
   else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
 }
 $('#bClub').onclick=()=>toggleClub();$('#exitClub').onclick=e=>{e.stopPropagation();toggleClub(false)};
-let chipT=0;stage.addEventListener('click',()=>{if(document.body.classList.contains('club')){$('#exitChip').classList.add('show');clearTimeout(chipT);chipT=setTimeout(()=>$('#exitChip').classList.remove('show'),2500)}});
+// full-screen controls: any real mouse movement or a tap shows them for 3 s, longer while the mouse rests on a button
+let ctlT=0,ctlX=-1,ctlY=-1,ctlMouse=false;
+function showCtl(){document.body.classList.add('ctl');clearTimeout(ctlT);ctlT=setTimeout(()=>{if(ctlMouse&&document.querySelector('#views:hover,#exitChip:hover,#visExit:hover'))showCtl();else document.body.classList.remove('ctl')},3000)}
+addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||(e.screenX===ctlX&&e.screenY===ctlY))return;ctlX=e.screenX;ctlY=e.screenY;ctlMouse=true;showCtl()});
+addEventListener('pointerup',e=>{if(e.pointerType==='mouse')showCtl();else{ctlMouse=false;setTimeout(showCtl,60)}});   // after the tap's own click, so a tap can't press a button that wasn't there yet
+addEventListener('keydown',e=>{if(e.key==='Tab')showCtl()});
+$('#visExit').onclick=e=>{e.stopPropagation();toggleVis(false)};
+// keep the screen on while there is music or a full-screen view; the browser drops the lock when the tab is hidden, so frame() asks again
+let wake=null,wakeBusy=false,wakeNext=0;
+function keepAwake(want,now){
+  if(!navigator.wakeLock)return;
+  if(!want){if(wake){wake.release().catch(()=>{});wake=null}return}
+  if(wake||wakeBusy||now<wakeNext||document.visibilityState!=='visible')return;
+  wakeBusy=true;navigator.wakeLock.request('screen').then(l=>{wake=l;l.addEventListener('release',()=>{if(wake===l)wake=null})},()=>{wakeNext=now+15000}).then(()=>{wakeBusy=false});
+}
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement){if(document.body.classList.contains('club'))toggleClub(false);if(visOn)toggleVis(false)}});
 
 /* ---------- keys ---------- */
@@ -877,7 +898,7 @@ function frame(now){
   A.e=club.E;A.fl=RM?club.fl*.3:club.fl;A.t=t;A.dt=dt;
   upd3D(dt,t,playing);
   if(visOn){drawVis(visBX,visB.width,visB.height,vStyle,A,visS);compose(visX,visC.width,visC.height,visB);if(now-hintT>3000)$('#visHint').style.opacity=0}
-  if(now-hudT>100){hudT=now;
+  if(now-hudT>100){hudT=now;keepAwake(playing||visOn||document.body.classList.contains('club'),now);
     $('#eBar').style.width=pct(club.E);$('#eNum').textContent=pct(club.E);
     const p=playing?hudPk:-90;$('#lBar').style.width=(clamp((p+48)/48)*100)+'%';$('#lBar').style.background=p>-1?'var(--red)':p>-6?'var(--amber)':'var(--teal)';
     $('#pNum').textContent=p<=-89?'–∞':p.toFixed(1);hudPk=-90;

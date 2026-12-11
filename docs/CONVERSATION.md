@@ -87,6 +87,10 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - Side stage camera moved in front of the speaker stack, which used to black out half the view.
 - Speed, uncapped, RTX 3080, Max visuals, Drone view: 79 fps (v1.1: 97). No simpler far-away bodies yet; add them if a weaker device struggles.
 
+## 9. Full-screen controls and keep-awake (2026-12-11)
+- Club view: moving the mouse or tapping shows the cameras, Cycle and Exit for 3 s (`body.ctl`, `showCtl`), so the camera can change without leaving full screen. Visuals got an Exit button too. On touch the controls appear just after the tap, so a tap can't press a button that wasn't visible.
+- Screen Wake Lock while music plays, while listening, and in Club view or Visuals (`keepAwake`, called from `frame`); released otherwise, and requested again after a tab switch.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.
