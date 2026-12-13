@@ -91,6 +91,10 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - Club view: moving the mouse or tapping shows the cameras, Cycle and Exit for 3 s (`body.ctl`, `showCtl`), so the camera can change without leaving full screen. Visuals got an Exit button too. On touch the controls appear just after the tap, so a tap can't press a button that wasn't visible.
 - Screen Wake Lock while music plays, while listening, and in Club view or Visuals (`keepAwake`, called from `frame`); released otherwise, and requested again after a tab switch.
 
+## 10. Clean video for OBS (2026-12-13)
+- The Crowd/Peak meters and camera buttons moved out of the video into a bar under it (`#under`), so a capture of the club shows only the room. In Club view the camera buttons move into the stage, because full screen only shows the stage, and move back on exit.
+- Level calls still pop up over the video in the normal page (Club view hides them). Offered to move them into the bar as well.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.

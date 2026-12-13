@@ -54,20 +54,21 @@ header .dim2{display:flex;align-items:center;gap:8px;min-height:44px;font-size:1
 .call b{font:800 22px/1.1 Archivo;font-stretch:78%}.call span{color:var(--dim);font-size:14px}
 .call.clip{border-left-color:var(--red)}.call.drop{border-left-color:var(--teal)}.call.note{border-left-color:var(--dim)}.call.out{opacity:0}
 @keyframes pop{from{transform:translateY(-8px);opacity:0}}
-#hud{position:absolute;left:12px;bottom:12px;display:grid;gap:6px;background:rgba(18,13,22,.8);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:min(250px,60%);font-size:13px}
+/* meters and cameras sit in a bar under the club, so a window capture (OBS) of the club shows only the room */
+#under{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;padding:10px max(4vw,14px);border-bottom:1px solid var(--line)}
+#hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;font-size:13px}#hud .m{width:220px}
 .m{display:grid;grid-template-columns:44px 1fr 46px;align-items:center;gap:8px}.m b{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tags{display:flex;gap:6px;flex-wrap:wrap}.tag{border:1px solid var(--line);border-radius:6px;padding:1px 7px;color:var(--dim);white-space:nowrap}
-#views{position:absolute;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:55%}
-#views button{min-height:36px;padding:0 10px;font-size:13px;background:rgba(18,13,22,.8)}#views button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#views{display:flex;flex-wrap:wrap;gap:4px}
+#views button{min-height:38px;padding:0 12px;font-size:13px}#views button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;padding:20px;background:radial-gradient(closest-side,rgba(18,13,22,.85),rgba(18,13,22,.35))}
 #empty h1{font-size:clamp(32px,5vw,52px)}#empty p{margin:0;color:var(--dim);max-width:46ch}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pri{background:var(--red);border-color:var(--red);color:#fff}
 #exitChip{position:absolute;top:14px;right:14px;display:none}
 body.club #stage{position:fixed;inset:0;height:100%;z-index:50}
-body.club #hud,body.club #calls,body.club #empty{display:none}
+body.club #calls,body.club #empty{display:none}
 body.club #exitChip{display:block}
-@media(max-width:600px){#views{position:static;max-width:none;padding:8px;justify-content:flex-start;background:var(--bg)}#stage{display:flex;flex-direction:column;justify-content:flex-end}#hud{bottom:56px}}
 /* full screen: cameras and Exit show when the mouse moves or the screen is tapped (body.ctl), then fade with the cursor */
 body.club #views{position:absolute;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));max-width:none;justify-content:center;padding:0 12px;background:none}
 body.club #views button,#exitChip button,#visExit{min-height:44px;padding:0 14px;font-size:15px;background:rgba(18,13,22,.85)}body.club #views button[aria-pressed=true]{background:var(--ink)}
@@ -78,12 +79,6 @@ body.club:not(.ctl) #stage,body:not(.ctl) #vis{cursor:none}
 <section id="stage">
   <canvas id="club" aria-label="3D club whose crowd reacts to the audio"></canvas>
   <div id="calls" aria-live="polite"></div>
-  <div id="hud">
-    <div class="m"><span>Crowd</span><div class="bar"><i id="eBar"></i></div><b id="eNum">0%</b></div>
-    <div class="m"><span>Peak</span><div class="bar"><i id="lBar"></i></div><b id="pNum">–∞</b></div>
-    <div class="tags"><span class="tag" id="bpm">– BPM</span><span class="tag" id="feed">No audio</span></div>
-  </div>
-  <div id="views"></div>
   <div id="empty">
     <h1>Your set, a full room.</h1>
     <p>Play a recorded set or feed your master output live. The crowd moves with it and you get a call when your levels need attention.</p>
@@ -95,6 +90,14 @@ body.club:not(.ctl) #stage,body:not(.ctl) #vis{cursor:none}
   </div>
   <div id="exitChip"><button id="exitClub">Exit club view</button></div>
 </section>
+<div id="under">
+  <div id="hud">
+    <div class="m"><span>Crowd</span><div class="bar"><i id="eBar"></i></div><b id="eNum">0%</b></div>
+    <div class="m"><span>Peak</span><div class="bar"><i id="lBar"></i></div><b id="pNum">–∞</b></div>
+    <div class="tags"><span class="tag" id="bpm">– BPM</span><span class="tag" id="feed">No audio</span></div>
+  </div>
+  <div id="views"></div>
+</div>
 
 <style>
 #panel h2{font-size:28px;margin-bottom:10px}
@@ -833,6 +836,7 @@ kv('logo').then(b=>b&&setLogo(b,false)).catch(()=>{});
 /* ---------- club view ---------- */
 function toggleClub(on=!document.body.classList.contains('club')){
   document.body.classList.toggle('club',on);
+  (on?stage:$('#under')).append($('#views'));   // full screen shows only the stage, so the camera buttons travel with it
   if(on){if(visOn)toggleVis(false);stage.requestFullscreen?.().catch(()=>{});viewT=0;showCtl();note('Club view','1–5 cameras · 6 cycles · S or Esc to leave')}
   else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
 }
