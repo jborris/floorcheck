@@ -120,13 +120,15 @@ body.club:not(.ctl) #stage,body:not(.ctl) #vis{cursor:none}
     <div class="row">
       <label class="btn" for="file">Load a recording</label><input type="file" id="file" accept="audio/*,video/mp4" hidden>
       <button id="demo">Demo set</button>
+      <button id="useDemo" hidden>Use as demo</button>
+      <button id="resetDemo" hidden>Back to built-in demo</button>
       <span id="fname" class="dim">rekordbox or Serato recordings: WAV, AIFF, MP3, M4A</span>
     </div>
     <div id="prog" hidden><div class="bar"><i id="progI"></i></div><span id="progT">Listening ahead…</span></div>
     <div class="transport"><button id="play" disabled>Play</button><span id="time">0:00 / 0:00</span></div>
     <div class="fig tl"><canvas id="tl" aria-label="Set timeline with calls marked"></canvas></div>
     <div id="chips" class="chips"></div>
-    <p class="note" id="backNote">Click a mark to jump to just before it. The demo is synthesised in your browser: a groove, a breakdown, a drop, a hot track change and a clipped passage.</p>
+    <p class="note" id="backNote">Click a mark to jump to just before it. The built-in demo is synthesised in your browser: a groove, a breakdown, a drop, a hot track change and a clipped passage.</p>
   </div>
   <div id="pLive" hidden>
     <h2>Practice live</h2>
@@ -263,7 +265,7 @@ class BeatTracker{
 /* ---------- call detector: fed ~50 ms frames of peak, rms and bass rms; tempo and steadiness come from a BeatTracker ---------- */
 class Detector{
   constructor(levels=true,bt=null){this.levels=levels;this.bt=bt;this.silent=false;this.reset()}   // bt: tracker for file scans; live uses the shared BT
-  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],energy:.1,bassFast:-60,bassPow:0,bassLong:null,breakS:0,inBreak:false,bpm:0,conf:0,lastDrop:-99,peakDb:-90,rmsDb:-90,ref:null})}
+  reset(){Object.assign(this,{calls:[],curve:[],secs:[],cur:null,last:{},clipT:[],closeT:[],energy:.1,bassFast:-60,bassPow:0,bassLong:null,breakS:0,inBreak:false,bpm:0,conf:0,lastDrop:-99,live:false,peakDb:-90,rmsDb:-90,ref:null})}
   call(t,type,title,sub){if(t-(this.last[type]??-1e9)<CD[type])return null;this.last[type]=t;const c={t,type,title,sub};this.calls.push(c);return c}
   push(fr,dt){
     const out=[],t=fr.t,pk=dB(fr.peak),r=dB(fr.rms),b=dB(fr.bass);
@@ -274,7 +276,7 @@ class Detector{
     // ref: the input's own running level (rises in ~2 s, falls over ~30 s). A line-in can sit 30 dB under a boosted mic,
     // so "is something playing" and how loud the room feels are judged against it; level calls still use real dBFS
     if(r>-80)this.ref=this.ref==null?r:this.ref+(r-this.ref)*Math.min(1,dt/(r>this.ref?2:30));
-    const live=r>-80&&r>(this.ref??r)-30;
+    const live=this.live=r>-80&&r>(this.ref??r)-30;
     if(this.levels&&live){
       if(fr.peak>=.989)this.clipT.push(t);else if(pk>-1)this.closeT.push(t);
       this.clipT=this.clipT.filter(x=>t-x<1);this.closeT=this.closeT.filter(x=>t-x<4);
@@ -356,8 +358,8 @@ $('#tLive').onclick=()=>setMode('live');$('#tBack').onclick=()=>setMode('back');
 $('#eLive').onclick=()=>{setMode('live');$('#panel').scrollIntoView({behavior:'smooth'})};
 
 /* ---------- listen back ---------- */
-async function analyseBuffer(buf,onProg){
-  const sr=buf.sampleRate,tb=new BeatTracker(sr,.5),det=new Detector(true,tb),N=Math.round(sr*HOP),L=buf.getChannelData(0),Rr=buf.numberOfChannels>1?buf.getChannelData(1):L,len=L.length;
+async function analyseBuffer(buf,onProg,levels=true){
+  const sr=buf.sampleRate,tb=new BeatTracker(sr,.5),det=new Detector(levels,tb),N=Math.round(sr*HOP),L=buf.getChannelData(0),Rr=buf.numberOfChannels>1?buf.getChannelData(1):L,len=L.length;
   const a=1-Math.exp(-2*Math.PI*150/sr);let y=0,i=0,last=performance.now();
   while(i<len){
     const end=Math.min(len,i+N);let pk=0,ss=0,bs=0;
@@ -365,29 +367,35 @@ async function analyseBuffer(buf,onProg){
     for(let j=i;j<end;j++){const l=L[j],r=Rr[j],al=l<0?-l:l,ar=r<0?-r:r;if(al>pk)pk=al;if(ar>pk)pk=ar;const m=(l+r)*.5;mono[j-i]=m;ss+=m*m;y+=a*(m-y);bs+=y*y}
     tb.push(mono,i/sr);
     const n=end-i;det.push({t:i/sr,peak:pk,rms:Math.sqrt(ss/n),bass:Math.sqrt(bs/n)},HOP);i=end;
-    if(performance.now()-last>30){onProg(i/len);await new Promise(r=>setTimeout(r,0));last=performance.now()}
+    if(performance.now()-last>30){if(onProg(i/len)===false)return det;await new Promise(r=>setTimeout(r,0));last=performance.now()}
   }
   det.flush();return det;
 }
-async function loadFile(file,name){
+let loadN=0;   // a newer load cancels the scan of the one before
+async function loadFile(file,name,isDemo){
+  const id=++loadN;
+  curFile=null;demoBtns();club.lock=false;club.lostT=0;const mine=!!(isDemo&&myDemo);   // mastered tracks sit at full scale: no level warnings on the user's own demo
   ensureAC();AC.resume();stopLive();setMode('back');
   if(audio.src)URL.revokeObjectURL(audio.src);
   fileName=name||file.name||'Recording';$('#fname').textContent=fileName;$('#empty').hidden=true;
-  fileDet=null;fileMarks=[];fileDur=0;rt=new Detector(true);BT.reset();srcKind='file';renderChips();
+  fileDet=null;fileMarks=[];fileDur=0;rt=new Detector(!mine);BT.reset();srcKind='file';renderChips();
   audio.src=URL.createObjectURL(file);
   try{await new Promise((res,rej)=>{audio.onloadedmetadata=res;audio.onerror=()=>rej()})}
-  catch(e){note('Can’t play that file','Try WAV, AIFF, MP3 or M4A');$('#fname').textContent='That file couldn’t be opened.';return}
+  catch(e){if(id!==loadN)return;note('Can’t play that file','Try WAV, AIFF, MP3 or M4A');$('#fname').textContent='That file couldn’t be opened.';return}
+  if(id!==loadN)return;
+  if(!isDemo)curFile=file;demoBtns();
   fileDur=audio.duration;$('#play').disabled=false;updTime();drawTL();
   audio.play().catch(()=>{});
   if(fileDur>45*60){$('#backNote').textContent='Long recording: calls will be marked on the timeline as it plays.';return}
   $('#prog').hidden=false;$('#progT').textContent='Listening ahead…';
   try{
-    const ab=await file.arrayBuffer(),buf=await AC.decodeAudioData(ab);
-    fileDet=await analyseBuffer(buf,p=>{$('#progI').style.width=(p*100).toFixed(1)+'%';$('#progT').textContent='Listening ahead… '+Math.round(p*100)+'%'});
-    fileMarks=fileDet.calls.slice();rt.silent=true;lastT=audio.currentTime;
+    const ab=await file.arrayBuffer(),buf=await AC.decodeAudioData(ab);if(id!==loadN)return;
+    const det=await analyseBuffer(buf,p=>{if(id!==loadN)return false;$('#progI').style.width=(p*100).toFixed(1)+'%';$('#progT').textContent='Listening ahead… '+Math.round(p*100)+'%'},!mine);
+    if(id!==loadN)return;
+    fileDet=det;fileMarks=det.calls.slice();if(!rt.levels)fileMarks=fileMarks.filter(m=>m.type==='drop');rt.silent=true;lastT=audio.currentTime;
     renderChips();drawTL();
-    $('#backNote').textContent=fileMarks.length?'Click a mark to jump to just before it.':'No calls in this one. Clean levels.';
-  }catch(e){$('#backNote').textContent='Couldn’t scan ahead in this browser; calls will be marked as it plays.'}
+    $('#backNote').textContent=!rt.levels?'Your demo track. Level warnings are off for it.':fileMarks.length?'Click a mark to jump to just before it.':'No calls in this one. Clean levels.';
+  }catch(e){if(id!==loadN)return;$('#backNote').textContent='Couldn’t scan ahead in this browser; calls will be marked as it plays.'}
   $('#prog').hidden=true;
 }
 $('#file').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value=''};
@@ -447,8 +455,17 @@ function wav(buf){
   for(let i=0;i<n;i++)for(let c=0;c<ch;c++){const s=clamp(C[c][i],-1,1);v.setInt16(o,s<0?s*32768:s*32767,true);o+=2}
   return new Blob([ab],{type:'audio/wav'});
 }
-let demoBlob=null;
-async function playDemo(){ensureAC();AC.resume();note('Building the demo set','About a second');try{demoBlob=demoBlob||await makeDemo();loadFile(demoBlob,'Demo set (synth, 1:36)')}catch(e){note('Demo couldn’t be built here','Load a recording instead')}}
+let demoBlob=null,myDemo=null,curFile=null;   // myDemo {blob,name}: the user's own demo track, kept only in this browser (IndexedDB), never uploaded
+let demoLoaded;const myDemoReady=new Promise(r=>demoLoaded=r);
+function demoBtns(){$('#useDemo').hidden=!curFile;$('#resetDemo').hidden=!myDemo}
+async function playDemo(){
+  ensureAC();AC.resume();await myDemoReady;
+  if(myDemo)return loadFile(myDemo.blob,myDemo.name+' (your demo)',true);
+  note('Building the demo set','About a second');try{demoBlob=demoBlob||await makeDemo();loadFile(demoBlob,'Demo set (synth, 1:36)',true)}catch(e){note('Demo couldn’t be built here','Load a recording instead')}}
+$('#useDemo').onclick=async()=>{
+  const f=curFile;if(!f)return;myDemo={blob:f,name:(f.name||'My track').replace(/\.[^.]+$/,'')};curFile=null;demoBtns();rt.levels=false;fileMarks=fileMarks.filter(m=>m.type==='drop');renderChips();drawTL();$('#backNote').textContent='Your demo track. Level warnings are off for it.';
+  try{await kv('demo',myDemo);note('Demo changed','Kept in this browser only')}catch(e){note('Demo changed for now','This browser won’t keep it after a reload')}};
+$('#resetDemo').onclick=()=>{myDemo=null;demoBtns();kv('demo',null).catch(()=>{});note('Built-in demo is back','')};
 $('#demo').onclick=playDemo;$('#eDemo').onclick=playDemo;
 
 /* ---------- practice live ---------- */
@@ -468,7 +485,7 @@ async function startLive(){
   const label=stream.getAudioTracks()[0].label||'Audio input';
   direct=$('#direct').checked||LOOP.test(label);if(direct)$('#direct').checked=true;
   liveSrc=AC.createMediaStreamSource(stream);attach(liveSrc,false);
-  srcKind='live';liveOn=true;liveStart=AC.currentTime;rt=new Detector(direct);BT.reset();
+  srcKind='live';liveOn=true;club.lock=false;club.lostT=0;liveStart=AC.currentTime;rt=new Detector(direct);BT.reset();
   $('#goLive').textContent='Stop listening';$('#empty').hidden=true;
   liveMsg(direct?`Listening to ${label}. Level calls are on.`:`Listening to ${label}. That looks like a microphone, so level calls are off. Tick the box if it's really a direct feed.`);
   listDevices();
@@ -525,7 +542,7 @@ $('#vis').onclick=()=>setStyle((vStyle+1)%7);
 addEventListener('resize',()=>visOn&&sizeVis());
 
 /* ---------- 3D club ---------- */
-const club={E:.08,gv:0,bpm:0,fl:0,ph:0,cheer:0,wince:0,strobe:0,djHit:0};
+const club={E:.08,gv:0,bpm:0,fl:0,ph:0,cheer:0,wince:0,strobe:0,djHit:0,lock:false,lostT:0};   // lock: a beat has been found, so the floor keeps dancing at that tempo when it gets hard to hear; lostT: for how long
 const VK=['decks','crowd','dj','side','drone'],VL={decks:'Decks',crowd:'Crowd',dj:'DJ',side:'Side stage',drone:'Drone'};
 const VIEWS={
   decks:t=>[[.7+Math.sin(t*.2)*.15,2.95,-7.6],[-.1,1.5,-3]],
@@ -543,8 +560,8 @@ function setCycle(on){cycle=on;viewT=0;store.set('cycle',on);if(on)setView(VK[(V
 $('#views').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.v==='cycle')setCycle(!cycle);else setView(b.dataset.v,true)};
 markViews();
 
-const QS={auto:{pr:1.5,n:220,lasers:1,cap:0},smooth:{pr:1,n:140,lasers:0,cap:0},max:{pr:2,n:260,lasers:1,cap:0},battery:{pr:.75,n:90,lasers:0,cap:1}};
-let Q={},crowdN=220;
+const QS={auto:{pr:1.5,n:130,lasers:1,cap:0},smooth:{pr:1,n:110,lasers:0,cap:0},max:{pr:2,n:150,lasers:1,cap:0},battery:{pr:.75,n:75,lasers:0,cap:1}};
+let Q={},crowdN=130;
 const ledC=document.createElement('canvas');ledC.width=1024;ledC.height=512;const ledX=ledC.getContext('2d'),ledS={h0:120};
 const ledV=document.createElement('canvas');ledV.width=512;ledV.height=256;const ledVX=ledV.getContext('2d');
 const boothC=document.createElement('canvas');boothC.width=1024;boothC.height=142;const boothX=boothC.getContext('2d');
@@ -680,15 +697,16 @@ if(R){
   // crowd
   // forward is -z at ry 0 (toward the booth). sg: which foot leads; mv: current move, g: how big they dance it, v: eased blend of moves
   const person=(x,z,ry)=>({x,z,ry,f:Math.random()<.48,s:.93+Math.random()*.14,w:.9+Math.random()*.24,ab:Math.random()*.5,fz:(Math.random()-.5)*.1,one:Math.random()<.35,amp:.6+Math.random()*.6,ph:Math.random()*6.28,off:(Math.random()-.5)*.16,
-    sg:Math.random()<.5?1:-1,zs:z,mate:null,mv:0,g:1,gs:1,next:Math.random()*12,v:[1,0,0,0],up:false,u:0,upT:0});
-  const free=(x,z)=>Math.abs(x)<7.6&&z>-3.3&&z<8.7&&!P.some(q=>(q.x-x)**2+(q.z-z)**2<.36);
+    sg:Math.random()<.5?1:-1,zs:z,mate:null,mv:0,g:1,gs:1,next:Math.random()*12,v:[1,0,0,0],dn:null,d0:null,wd:0,w0:0,slow:false,bo:Math.random()*4|0,dance:Math.random()<.45?.9:.35,up:false,u:0,upT:0});
+  // floor space: r is the room each person needs around them. House dancers need the most; nobody is closer than about 80 cm except a couple
+  const roomy=p=>p.dance>.5?.56:.42,free=(x,z,r)=>Math.abs(x)<7.6&&z>-3.3&&z<8.7&&!P.some(q=>(q.x-x)**2+(q.z-z)**2<(q.r+r)**2);
   // about a third of the floor dances in couples, face to face
-  for(let k=0,tries=0;k<42&&tries<3000;tries++){
+  for(let k=0,tries=0;k<22&&tries<3000;tries++){
     const x=(Math.random()*2-1)*7.6,z=-3.3+Math.random()*12,a=Math.random()*6.28,dx=Math.sin(a)*.38,dz=Math.cos(a)*.38;
-    if(!free(x-dx,z-dz)||!free(x+dx,z+dz))continue;
-    const p=person(x-dx,z-dz,a+Math.PI),q=person(x+dx,z+dz,a);p.mate=q;q.mate=p;p.zs=q.zs=z;q.sg=-p.sg;q.off=p.off+(Math.random()-.5)*.05;P.push(p,q);k++;
+    if(!free(x-dx,z-dz,.5)||!free(x+dx,z+dz,.5))continue;
+    const p=person(x-dx,z-dz,a+Math.PI),q=person(x+dx,z+dz,a);p.mate=q;q.mate=p;p.zs=q.zs=z;p.r=q.r=.5;q.sg=-p.sg;q.dance=p.dance;q.bo=p.bo;q.off=p.off+(Math.random()-.5)*.05;P.push(p,q);k++;
   }
-  for(let tries=0;P.length<260&&tries<9000;tries++){const x=(Math.random()*2-1)*7.6,z=-3.3+Math.random()*12;if(free(x,z))P.push(person(x,z,(Math.random()-.5)*.9))}
+  for(let tries=0;P.length<150&&tries<20000;tries++){const x=(Math.random()*2-1)*7.6,z=-3.3+Math.random()*12,p=person(x,z,(Math.random()-.5)*.9);p.r=roomy(p);if(free(x,z,p.r))P.push(p)}
   P.sort((a,b)=>a.zs-b.zs);   // couples stay adjacent, so lower quality settings drop them together
   // r128 culls an InstancedMesh by its base geometry at the origin, which drops the whole crowd at some camera angles: never cull
   const pick=a=>a[Math.random()*a.length|0],col=new THREE.Color();
@@ -749,11 +767,69 @@ function pickArms(n,dt,E){
   }
 }
 let beats=0,lastPh=0;   // whole beats so far, so steps can alternate left and right
-// moves: 0 bounce, 1 side step, 2 twist, 3 low groove. Everyone switches on their own beat, couples switch together
-function newMove(q){
-  const r=Math.random(),w=q.mate?[.2,.6,.9]:[.35,.6,.8];q.mv=r<w[0]?0:r<w[1]?1:r<w[2]?2:3;q.g=.6+Math.random()*.75;q.next=beats+4*(1+(Math.random()*5|0))+(q.mate?0:Math.random()*4|0);
-  if(q.mate){q.mate.mv=q.mv;q.mate.g=q.g*(.85+Math.random()*.3);q.mate.next=q.next}
+/* Known dance steps. Each is a few key poses on the beat, written from how the basic step is counted, and sampled into a table.
+   Units: meters and radians; right and forward are positive. hx hy hz: hips, yaw: whole body, cp cy cr: chest lean forward / turn / lean right, hd: head turn.
+   L, R: foot [out from center, height, forward, toes up, toes out]; La, Ra: arm [forward, out, elbow bend, across the chest].
+   m: the second half is the first half mirrored. Feet step and land on their key; the body flows through its keys. */
+const KB={hx:0,hy:-.05,hz:0,yaw:0,cp:.03,cy:0,cr:0,hd:0,F:[.11,0,0,0,.12],A:[.35,.17,.95,.2]};
+const DANCES={
+  jack:{n:1,m:1,k:[[0,{hy:-.11,hz:-.05,cp:.3,yaw:.1,L:[.16],R:[.16],La:[.6,.28,1.3,.3],Ra:[.6,.28,1.3,.3]}],[.5,{hy:-.03,hz:.07,cp:-.17,yaw:.03,L:[.16],R:[.16],La:[.15,.36,1,.1],Ra:[.15,.36,1,.1]}]]},
+  heelToe:{n:1,m:1,k:[[0,{hz:-.03,hy:-.07,cp:-.07,cr:-.07,cy:.15,R:[.17,0,.22,.55,.15],La:[.95,.4,1.3,.3],Ra:[-.15,.75,.6,0]}],[.5,{hy:-.03,L:[.09],R:[.09,.04],La:[.4,.55,.9,.1],Ra:[.4,.55,.9,.1]}]]},
+  looseLegs:{n:2,m:1,k:[[0,{hx:-.1,hy:-.12,cr:-.2,cy:.2,R:[.34,0,-.05,-.3,.3],La:[.95,.2,1.7,.5],Ra:[.25,.95,.5,0]}],[.5,{cy:-.25,yaw:-.12,R:[-.07,.02,.13,-.3,0],La:[.1,.6,.8,0],Ra:[.8,.3,1.4,.5]}],
+    [1,{hx:.05,hy:-.08,cy:-.05,R:[.1],L:[.24,.06,.12,.2,.25],La:[.2,.6,.7,0],Ra:[.75,.2,1.5,.4]}],[1.5,{L:[.1],R:[.1]}]]},
+  farmer:{n:1,m:1,k:[[0,{hx:.05,hy:-.03,cp:.14,cy:-.25,L:[.11,.34,.16,-.4,0],Ra:[1,.2,1.6,.3],La:[-.4,.4,.6,0]}],[.5,{hy:-.11,cp:.04,L:[.15],R:[.13],La:[.2,.4,.8,.1],Ra:[.3,.35,.9,.1]}]]},
+  crossStep:{n:4,m:1,k:[[0,{hx:.1,cr:.1,R:[.24],La:[.2,.8,.6,0],Ra:[.2,.8,.6,0]}],[1,{hx:.2,hy:-.08,yaw:.22,cy:.1,R:[.22],L:[-.28,0,.13,0,0],La:[.85,.2,1.4,.5],Ra:[-.2,.5,.7,0]}],
+    [2,{hx:.03,hy:-.10,R:[.22],L:[.14],La:[.2,.9,.5,0],Ra:[.2,.9,.5,0]}],[3,{hx:-.07,hy:-.03,cp:.12,cy:.2,R:[.1,.27,.12,-.4,0],La:[.95,.2,1.5,.4],Ra:[-.35,.4,.7,0]}]]},
+  crissCross:{n:2,m:1,k:[[0,{hy:-.12,L:[.26,0,0,0,.3],R:[.26,0,0,0,.3],La:[.15,1.05,.6,0],Ra:[.15,1.05,.6,0]}],[.5,{hy:.00,L:[.15,.05],R:[.15,.05],La:[.4,.7,1,.2],Ra:[.4,.7,1,.2]}],
+    [1,{hy:-.07,cy:.18,L:[-.06,0,.09],R:[-.06,0,-.08],La:[.75,.3,1.5,.6],Ra:[.6,.3,1.4,.6]}],[1.5,{hy:.00,L:[.11,.05],R:[.11,.05],La:[.4,.7,1,.2],Ra:[.4,.7,1,.2]}]]},
+  pasDeBourree:{n:2,m:1,k:[[0,{hx:-.05,yaw:.16,cy:.2,R:[-.1,0,-.15,-.35,0],La:[.8,.25,1.4,.4],Ra:[-.3,.4,.6,0]}],[.5,{hx:-.1,L:[.22],R:[-.03,0,-.11,-.3,0]}],
+    [1,{hx:.06,hy:-.14,cr:.14,cy:-.15,L:[.22],R:[.27,0,.06,0,.25],La:[.95,.2,1.5,.5],Ra:[.1,.85,.6,0]}],[1.5,{hx:.1,L:[.13,.02],R:[.25,0,.05,0,.2],La:[.3,.5,.9,.1],Ra:[.3,.5,.9,.1]}]]},
+  sideKick:{n:2,m:1,k:[[0,{hx:-.04,hy:-.06,cy:-.15,R:[-.05,0,-.11,-.4,0],Ra:[.8,.25,1.4,.4],La:[.1,.55,.8,0]}],[.5,{hx:-.07,R:[.1,.2,.08,-.35,0]}],
+    [1,{hx:-.12,hy:-.12,cr:-.3,cp:-.04,hd:.2,R:[.42,.1,.04,.3,.35],La:[.8,.25,1.4,.4],Ra:[.3,.7,.9,0]}],[1.5,{hx:-.02,R:[.14]}]]},
+  happyFeet:{n:2,m:0,k:[[0,{hy:-.10,L:[.16,0,0,0,.6],R:[.16,0,0,0,.6],La:[.15,.75,.6,0],Ra:[.15,.75,.6,0]}],[.5,{hy:-.06,yaw:.08,L:[.11,0,0,0,-.4],R:[.11,0,0,0,-.4],La:[.4,.4,1.1,.2],Ra:[.4,.4,1.1,.2]}],
+    [1,{hy:-.10,L:[.16,0,0,0,.6],R:[.16,0,0,0,.6],La:[.6,.2,1.5,.4],Ra:[.6,.2,1.5,.4]}],[1.5,{hy:-.06,yaw:-.08,L:[.11,0,0,0,-.4],R:[.11,0,0,0,-.4],La:[.4,.4,1.1,.2],Ra:[.4,.4,1.1,.2]}]]},
+  stomp:{n:2,m:1,k:[[0,{hy:-.15,cp:.3,hz:-.03,L:[.15],R:[.16,0,.17],La:[.75,.3,1.4,.3],Ra:[.3,.35,1.1,.1]}],[.5,{hy:-.11,cp:.18,L:[.15],R:[.16,.15,.12,-.2],La:[.4,.35,1.2,.2],Ra:[.6,.3,1.3,.2]}],
+    [1,{hy:-.15,cp:.32,hz:-.03,cy:.12,L:[.15],R:[.16,0,.17],La:[.75,.3,1.4,.3],Ra:[.3,.35,1.1,.1]}],[1.5,{hy:-.09,cp:.14,L:[.15],R:[.15]}]]},
+  skate:{n:2,m:1,k:[[0,{hx:.15,hy:-.17,cp:.2,cr:.08,cy:-.22,R:[.34,0,.03,0,.3],L:[.18,0,-.03,-.3,.1],La:[.9,.12,.7,.5],Ra:[-.6,.3,.5,0]}],[1,{hx:.14,hy:-.06,cp:.06,R:[.26],L:[-.06,.02,-.02],La:[.3,.25,.8,.2],Ra:[.1,.25,.8,.1]}]]},
+  shuffle:{n:2,m:1,k:[[0,{hx:.07,cr:.05,R:[.22],La:[.6,.3,1.3,.3],Ra:[.1,.4,.8,0]}],[.5,{hx:.12,hy:-.03,L:[-.05],R:[.21],La:[.4,.35,1.1,.2],Ra:[.4,.35,1.1,.2]}],
+    [1,{hx:.18,hy:-.11,cr:.1,R:[.3,0,0,0,.2],L:[-.02],La:[.95,.2,1.4,.5],Ra:[-.2,.6,.7,0]}],[1.5,{hx:.17,hy:-.04,cp:-.06,R:[.26],L:[-.02,.12,.2,.25,0],La:[-.1,.45,.8,0],Ra:[.9,.2,1.4,.4]}]]},
+  // slower tempos
+  twoStep:{n:2,m:1,k:[[0,{hx:.1,cr:.07,cy:.12,R:[.25],La:[.65,.2,1.1,.3],Ra:[-.15,.25,.6,0]}],[1,{hx:.17,hy:-.10,cr:-.04,cy:-.1,R:[.25],L:[-.07,0,-.04,-.35,0],La:[.1,.3,.8,0],Ra:[.7,.3,1.6,.2]}]]},
+  leanSnap:{n:2,m:1,k:[[0,{hx:.07,hy:-.08,cr:.16,cy:.1,L:[.18],R:[.18],Ra:[.55,.3,1.2,.1],La:[.1,.2,.5,0]}],[1,{hx:.1,hy:-.12,cr:.26,cy:.16,hd:.15,L:[.18,0,0,-.25],R:[.18],Ra:[.85,.45,1.9,.1],La:[0,.25,.5,0]}]]},
+  bodyRoll:{n:4,m:0,k:[[0,{hz:-.03,cp:-.2,L:[.15],R:[.15],La:[.1,.25,.6,0],Ra:[.1,.25,.6,0]}],[1,{hz:.09,hy:-.08,cp:-.08,L:[.15],R:[.15],La:[.25,.3,.8,.1],Ra:[.25,.3,.8,.1]}],
+    [2,{hz:.02,hy:-.15,cp:.24,L:[.15],R:[.15],La:[.45,.3,1,.2],Ra:[.45,.3,1,.2]}],[3,{hz:-.05,hy:-.08,cp:.12,L:[.15],R:[.15],La:[.25,.28,.8,.1],Ra:[.25,.28,.8,.1]}]]},
+  slowSway:{n:2,m:1,k:[[0,{hx:.09,cr:.08,yaw:.06,hd:.1,L:[.15],R:[.15],La:[.75,.22,.75,.15],Ra:[.75,.22,.75,.15]}],[1,{hx:.03,hy:-.09,cr:.02,L:[.15],R:[.15],La:[.7,.22,.8,.15],Ra:[.7,.22,.8,.15]}]]}};
+const HOUSE=['jack','jack','heelToe','looseLegs','farmer','crossStep','crissCross','pasDeBourree','sideKick','happyFeet','stomp','skate','shuffle'],HOUSE2=['jack','heelToe','crossStep','crissCross','happyFeet','shuffle'],
+  SLOW=['twoStep','twoStep','leanSnap','bodyRoll'],SLOW2=['slowSway','slowSway','twoStep'],NC=26,SUB=16;
+// pose = 8 body channels, then 9 per side: foot x y z pitch toe, arm forward out bend across
+const poseOf=o=>[...['hx','hy','hz','yaw','cp','cy','cr','hd'].map(c=>o[c]??KB[c]),...['L','R'].flatMap(S=>[...KB.F.map((v,i)=>o[S]?.[i]??v),...KB.A.map((v,i)=>o[S+'a']?.[i]??v)])],
+  flipPose=p=>[-p[0],p[1],p[2],-p[3],p[4],-p[5],-p[6],-p[7],...p.slice(17),...p.slice(8,17)],REST=poseOf({});
+for(const d of Object.values(DANCES)){
+  const K=d.k.map(([t,o])=>[t,poseOf(o)]);if(d.m)for(const[t,p]of K.slice())K.push([t+d.n,flipPose(p)]);
+  d.len=d.n*(d.m?2:1);const N=d.len*SUB,M=K.length;d.tab=new Float32Array((N+1)*NC);
+  for(let i=0;i<=N;i++){
+    const t=(i%N)/SUB;let a=0;while(a<M-1&&K[a+1][0]<=t)a++;
+    const t0=K[a][0],t1=a<M-1?K[a+1][0]:d.len,f=(t-t0)/(t1-t0),e=f*f*(3-2*f),A=K[a][1],B=K[(a+1)%M][1],Z=K[(a+M-1)%M][1],Y=K[(a+2)%M][1];
+    for(let c=0;c<NC;c++){const leg=c>7&&(c-8)%9<5;
+      d.tab[i*NC+c]=leg?A[c]+(B[c]-A[c])*e:.5*(2*A[c]+(B[c]-Z[c])*f+(2*Z[c]-5*A[c]+4*B[c]-Y[c])*f*f+(3*A[c]-Z[c]-3*B[c]+Y[c])*f*f*f)}
+    for(const c of[8,17])d.tab[i*NC+c+1]+=Math.min(.07,.4*Math.hypot(B[c]-A[c],B[c+2]-A[c+2]))*Math.sin(Math.PI*f);   // a foot that travels lifts off on the way
+  }
 }
+// add one dance pose to out, scaled by w; am: how big it is danced; sg -1: mirrored
+function addPose(out,d,beat,w,am,sg){
+  const u=((beat%d.len)+d.len)%d.len*SUB,i=u|0,f=u-i,T=d.tab,a=i*NC,b=a+NC;
+  for(let c=0;c<NC;c++){const j=sg>0||c<8?c:c<17?c+9:c-9;let v=T[a+j]+(T[b+j]-T[a+j])*f;v=REST[j]+(v-REST[j])*am;if(sg<0&&(c===0||c===3||(c>4&&c<8)))v=-v;out[c]+=v*w}
+}
+// simple moves: 0 bounce, 1 side step, 2 twist, 3 low groove; or a known dance (dn) picked by tempo. Everyone switches on their own beat, couples switch together
+const slowBeat=()=>club.bpm>0&&club.bpm<106;
+function newMove(q){
+  const r=Math.random(),m=q.mate,w=m?[.2,.6,.9]:[.35,.6,.8],slow=slowBeat(),list=slow?(m?SLOW2:SLOW):(m?HOUSE2:HOUSE);
+  q.mv=r<w[0]?0:r<w[1]?1:r<w[2]?2:3;q.g=.6+Math.random()*.75;q.next=beats+4*(1+(Math.random()*5|0))+(m?0:Math.random()*4|0);
+  const dn=club.gv>.4&&Math.random()<q.dance?list[Math.random()*list.length|0]:null;if(dn){q.next+=4;q.slow=slow}
+  setDance(q,dn);if(m){m.mv=q.mv;m.g=q.g*(.85+Math.random()*.3);m.next=q.next;m.slow=q.slow;setDance(m,dn)}
+}
+function setDance(q,dn){if(dn===q.dn)return;q.d0=q.dn;q.w0=q.wd;q.dn=dn;q.wd=0}
+const PO=new Float32Array(NC),eu=window.THREE&&new THREE.Euler(),qt=window.THREE&&new THREE.Quaternion();
 function upd3D(dt,t,playing){
   if(!R)return;
   const E=club.E,fl=club.fl;
@@ -788,25 +864,38 @@ function upd3D(dt,t,playing){
     const[vb,vs,vt,vl]=q.v,big=q.gs*gv*(.35+.65*E);
     const hop=Math.max(0,Math.sin(Math.PI*((club.ph+q.off+1)%1))),lr=q.sg*Math.cos(Math.PI*(beats+club.ph+q.off));   // lr: full left or right on each beat
     const y=hop*(E**1.4*.3*q.amp*q.gs*gv*(vb+.4*vs+.3*vt+.12*vl)+club.cheer*.22)*(1-club.wince*.7),dip=(.05+.04*vl)*(.25+E)*(1-hop)*gv;
-    const side=lr*big*(.1*vs+.035*vl+.02*vt),wander=Math.sin(t*.23+q.ph)*(m?.08:.3),hy=.828+y-dip;
+    const wander=Math.sin(t*.23+q.ph)*(m?.08:.3),hit=(1-hop)**3*gv;        // hit: 1 on the beat, gone by mid-beat: nods and pumps land here
+    // the person's pose: simple moves, blended with the known dance they are in and the one they just left
+    if(q.dn&&q.slow!==slowBeat()&&q.next>beats+3)q.next=beats+1+(Math.random()*3|0);   // the tempo changed: so does the dance
+    const fade=dt*(club.bpm||120)/60;q.wd=Math.min(1,q.wd+fade);q.w0=Math.max(0,q.w0-fade);
+    const ez2=x=>x*x*(3-2*x),w1=q.dn?ez2(q.wd):0,w0=q.d0?ez2(q.w0)*(1-w1):0,dw=(w1+w0)*clamp(gv*1.6),vw=1-dw,kw=w1+w0>0?dw/(w1+w0):0,am=(.72+.28*q.gs)*(.62+.38*E),bt=beats+club.ph+q.off+q.bo;
+    PO.fill(0);PO[0]=lr*big*(.1*vs+.035*vl+.02*vt)*vw;PO[3]=lr*big*.16*vt*vw;PO[4]=(.04+.1*hit*E*(1+vl))*vw;PO[5]=-lr*big*(.42*vt+.1*vs)*vw;PO[6]=lr*big*(.1*vs+.05*vl)*vw;PO[7]=lr*big*.25*vt*vw;
+    for(let k=0;k<2;k++){const s=k?1:-1,o=8+9*k,off=Math.max(0,-s*lr)*vs*big,sw=s*lr*big;
+      PO[o]=(.1-.05*off)*vw;PO[o+1]=.08*off*vw;PO[o+2]=-q.fz*s*vw;
+      PO[o+5]=((m?.34:.04)*(.3+E)+sw*(.34*vt+.3*vs+.16*vb)+.2*hit*E*vl)*vw;PO[o+6]=(.13+.12*hop*E*vb)*vw;PO[o+7]=Math.min(1.5,.28+(.35+q.ab)*(.2+.8*E)+(m?.2:0)+sw*.3*(vs+vb+vt)+.3*hit*E*vl)*vw}
+    if(w1)addPose(PO,DANCES[q.dn],bt,w1*kw,am,q.sg);if(w0)addPose(PO,DANCES[q.d0],bt,w0*kw,am,q.sg);
+    if(club.wince>0){const r=1-.6*clamp(club.wince);PO[4]-=.18*club.wince;for(const o of[13,22]){PO[o]*=r;PO[o+1]*=r}}   // clipping: flinch and drop the arms, but the feet keep going
+    const yaw=-PO[3],cs=Math.cos(yaw),sn=Math.sin(yaw);const jump=y*(1-dw*(q.slow?1:.75)*(1-club.cheer));let hy=.828+jump-dip*(1-.55*dw)+PO[1];
+    for(let k=0;k<2;k++){const o=8+9*k,s=k?1:-1,fp=PO[o+3];   // ankle height: on the heel or the ball of the foot it sits higher; and the hips come down until both legs reach
+      PO[o+1]+=.07+(fp>0?.085*Math.sin(fp):-.15*Math.sin(fp));const dx=s*PO[o]-PO[0]-s*.085*cs,dz=PO[o+2]-PO[2]-s*.085*sn,r2=.584-dx*dx-dz*dz;hy=Math.min(hy,PO[o+1]+Math.sqrt(Math.max(.2,r2))+jump)}
     G.root.position.set(q.x,0,q.z);G.root.rotation.y=q.ry+wander;G.root.scale.setScalar(q.s);
-    G.hips.position.set(side,hy,0);G.hips.rotation.y=-lr*big*.16*vt;G.pel.scale.set(q.w,1,q.w);
+    G.hips.position.set(PO[0],hy,-PO[2]);G.hips.rotation.y=yaw;G.pel.scale.set(q.w,1,q.w);G.pel.rotation.set(-PO[4]*.55*dw,0,-PO[6]*.55*dw);
     for(let k=0;k<2;k++){                                                 // legs: bend the knee so the ankle lands on its spot on the floor
-      const s=k?1:-1,off=Math.max(0,-s*lr)*vs*big,ax=s*(.015-.05*off)-side,ay=.07+.08*off-hy,az=s*q.fz,far=Math.hypot(ax,ay,az),D=Math.min(far,.766),L1=G.L1,L2=G.L2;
+      const o=8+9*k,s=k?1:-1,wx=s*PO[o]-PO[0],wz=PO[2]-PO[o+2],ax=wx*cs-wz*sn-s*.085,az=wx*sn+wz*cs,ay=PO[o+1]-hy,far=Math.hypot(ax,ay,az),D=Math.min(far,.766),L1=G.L1,L2=G.L2;
       const a1=Math.acos((L1*L1+D*D-L2*L2)/(2*L1*D)),a2=Math.acos((L2*L2+D*D-L1*L1)/(2*L2*D)),th=Math.asin(-az/far),ro=Math.atan2(ax,-ay);
       G['th'+k].rotation.set(th+a1,0,ro);G['sh'+k].rotation.x=-a1-a2;G['ft'+k].rotation.set(a2-th-Math.min(.7,(far-D)*5),0,-ro);   // in the air the toes drop
+      G['ft'+k].quaternion.multiply(qt.setFromEuler(eu.set(PO[o+3],-s*PO[o+4]-yaw,0,'YXZ')));
     }
-    const hit=(1-hop)**3*gv;                                              // 1 on the beat, gone by mid-beat: nods and pumps land here
-    G.chest.rotation.set(club.wince*.18-.04-.1*hit*E*(1+vl),lr*big*(.42*vt+.1*vs),Math.sin(t*1.3+q.ph)*.05*(.3+E)-lr*big*(.1*vs+.05*vl));
+    G.chest.rotation.set(-PO[4],-PO[5],Math.sin(t*1.3+q.ph)*.05*(.3+E)-PO[6]);
     G.torso.scale.set(q.w,1,q.w);
-    G.head.rotation.set(.02-.28*hit*(.3+E)*(.7+.3*q.gs+.5*vl)-club.wince*.15,Math.sin(t*.4+q.ph)*(m?.08:.28)-lr*big*.25*vt,lr*big*.1*vs);
+    G.head.rotation.set(.02-.28*hit*(.3+E)*(.7+.3*q.gs+.5*vl)*(1-.4*dw)+PO[4]*.6*dw-club.wince*.15,Math.sin(t*.4+q.ph)*(m?.08:.28)-PO[7]+PO[5]*.6*dw,lr*big*.1*vs*vw+PO[6]*.5*dw);
     q.u+=clamp((q.up&&club.wince<.25?1:0)-q.u,-dt*(club.wince>.25?5:2.5),dt*3.5);   // clipping: hands drop
     const u=q.u*q.u*(3-2*q.u);
     for(let k=0;k<2;k++){
-      const s=k?1:-1,a=G['ua'+k],r=u*(q.one&&!k?.1:1),dn=1-r,sw=s*lr*big;   // some people only put one hand up
+      const s=k?1:-1,o=8+9*k,a=G['ua'+k],r=u*(q.one&&!k?.1:1),dn=1-r;   // some people only put one hand up
       a.position.x=s*((q.f?.148:.172)*q.w+.018);
-      a.rotation.set(dn*((m?.34:.04)*(.3+E)+sw*(.34*vt+.3*vs+.16*vb)+.2*hit*E*vl)-r*(.12+.12*hit),0,s*(.13+r*(2.4+.15*hit)+Math.sin(t*2+q.ph+k)*.05*(.3+E)+dn*.12*hop*E*vb));
-      G['fa'+k].rotation.set(dn*Math.min(1.5,.28+(.35+q.ab)*(.2+.8*E)+(m?.2:0)+sw*.3*(vs+vb+vt)+.3*hit*E*vl)+r*(.15+.6*(1-hit)*(.4+.6*E)),0,s*r*.3);
+      a.rotation.set(dn*PO[o+5]-r*(.12+.12*hit),s*dn*PO[o+8],s*(dn*PO[o+6]+r*(2.53+.15*hit)+Math.sin(t*2+q.ph+k)*.05*(.3+E)));
+      G['fa'+k].rotation.set(dn*PO[o+7]+r*(.15+.6*(1-hit)*(.4+.6*E)),0,s*r*.3);
     }
     G.root.updateMatrixWorld(true);
     for(const[mesh,j,at]of q.parts){mesh.setMatrixAt(at,G[j].matrixWorld);mesh.count=at+1}
@@ -836,6 +925,7 @@ async function setLogo(blob,save){
 $('#logoF').onchange=e=>{const f=e.target.files[0];if(f)setLogo(f,true);e.target.value=''};
 $('#logoX').onclick=()=>setLogo(null,true);
 $('#logoAt').onchange=e=>{logoAt=e.target.value;store.set('logoAt',logoAt);applyLogo()};
+kv('demo').then(d=>{if(d&&d.blob){myDemo=d;demoBtns()}}).catch(()=>{}).then(demoLoaded);
 kv('logo').then(b=>b&&setLogo(b,false)).catch(()=>{});
 
 /* ---------- club view ---------- */
@@ -896,13 +986,18 @@ function frame(now){
       if(!rt.silent)calls.forEach(c=>{showCall(c);if(srcKind==='file'&&!liveOn&&!fileMarks.some(m=>m.type===c.type&&Math.abs(m.t-c.t)<3)){fileMarks.push(c);renderChips()}});
     }
     if(srcKind==='file'&&fileDet&&!liveOn){const ct=audio.currentTime;if(ct>lastT&&ct-lastT<1)fileMarks.filter(m=>m.t>lastT&&m.t<=ct).forEach(showCall);lastT=ct}
-    club.E+=(rt.energy-club.E)*Math.min(1,dt*3);club.gv+=(rt.conf-club.gv)*Math.min(1,dt*1.5);
+    club.E+=(rt.energy-club.E)*Math.min(1,dt*3);
+    if(rt.conf>.5){club.lock=true;club.lostT=0}else if(club.lock)club.lostT+=dt;
+    // breakdowns, blends and beatless vocals: carry on a little smaller, and after a minute without a beat just sway. No music, no dancing
+    const hold=club.lock&&rt.live?.35+.35*clamp((75-club.lostT)/15):0;club.gv+=(Math.max(rt.conf,hold)-club.gv)*Math.min(1,dt*1.5);
   }else{fd.fill(0);td.fill(0);club.E+=(.08-club.E)*Math.min(1,dt*.8);club.gv+=(0-club.gv)*Math.min(1,dt*1.5)}
   // beat grid from the tracker; files are heard outputLatency after they are analysed, a mic hears the room as it happens
   if(playing&&BT&&BT.conf>.4)club.bpm=club.bpm&&Math.abs(BT.bpm/club.bpm-1)<.04?club.bpm+(BT.bpm-club.bpm)*Math.min(1,dt*.4):BT.bpm;
-  if(playing&&BT&&BT.conf>.15){const ph=BT.phaseAt(AC.currentTime-(liveOn?0:(AC.outputLatency||AC.baseLatency||0)));
-    if(ph<club.ph-.5){A.beat=true;club.fl=1;club.hue=(club.hue+.07)%1}club.ph=ph}
-  else club.ph=(club.ph+dt)%1;
+  // the room's beat runs on its own clock at that tempo and is steered to the tracker's, so it never jumps or stops when the beat is unsure
+  {let st=dt*(club.lock&&club.bpm||60)/60;const was=club.ph;
+    if(playing&&BT&&BT.conf>(club.lock?.4:.15)){const ph=BT.phaseAt(AC.currentTime-(liveOn?0:(AC.outputLatency||AC.baseLatency||0))),er=((ph-club.ph-st)%1+1.5)%1-.5;st=Math.max(st*.2,st+er*Math.min(1,dt*8))}
+    club.ph=(club.ph+st)%1;
+    if(club.ph<was-.5&&playing&&(club.lock?rt.live:BT&&BT.conf>.15)){A.beat=true;club.fl=1;club.hue=(club.hue+.07)%1}}
   club.fl*=Math.exp(-dt*6);club.cheer=Math.max(0,club.cheer-dt*.4);club.wince=Math.max(0,club.wince-dt*.5);club.strobe=Math.max(0,club.strobe-dt*1.6);club.djHit=Math.max(0,club.djHit-dt*2);
   A.e=club.E;A.fl=RM?club.fl*.3:club.fl;A.t=t;A.dt=dt;
   upd3D(dt,t,playing);
@@ -915,7 +1010,7 @@ function frame(now){
     $('#feed').textContent=liveOn?(rt.levels?'Direct feed':'Mic · no level calls'):srcKind==='file'?(fileDet?'Listen back':'Listen back · scanning'):'No audio';
   }
   if(fileDur&&now-tlT>200){tlT=now;updTime();drawTL()}
-  fpsN++;fpsT+=dt;if(fpsT>3){const fps=fpsN/fpsT;fpsN=0;fpsT=0;if(Q.k==='auto'&&!Q.down&&fps<38&&R){Q.down=1;Q.lasers=0;crowdN=Math.min(150,crowdN);R.setPixelRatio(1);doResize()}}
+  fpsN++;fpsT+=dt;if(fpsT>3){const fps=fpsN/fpsT;fpsN=0;fpsT=0;if(Q.k==='auto'&&!Q.down&&fps<38&&R){Q.down=1;Q.lasers=0;crowdN=Math.min(100,crowdN);R.setPixelRatio(1);doResize()}}
 }
 requestAnimationFrame(frame);
 }

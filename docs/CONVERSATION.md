@@ -114,6 +114,28 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - Below 95 BPM the readout shows both numbers ("86.0 / 172 BPM"), because half-time drum & bass and hip-hop look the same in the audio.
 - File scans now estimate every half second (2.1 s for the demo, was 1.2 s).
 
+## 12. Known dance moves, picked by tempo (2026-12-15)
+- The user is a house DJ (afro, soulful, deep, house) and wanted recognizable dances. All house dancing is acceptable to any house style, so there is one house pool and no style picker. Slower tempos get R&B moves.
+- The user supplied two short tutorial videos as reference. Frames were studied locally to see how the basic steps are counted. No video, image or routine from them is in the project.
+- `DANCES` holds each step as a few key poses on the beat, sampled into a table at load. Adding a move means adding one entry and naming it in a pool.
+  - House (106 BPM and up): jack, heel toe, loose legs, farmer, cross step, criss cross, pas de bourree, side kick, happy feet, stomp, skate, shuffle.
+  - Slower: two-step, lean and snap, body roll, and a slow sway for couples.
+- Roughly 60% of the floor does a known dance at any time; the rest keep the simple moves. Some people are keener dancers than others. Couples change together.
+- A tempo change swaps the pool within a few beats. With no steady beat or on clipping, people fall back to the simple moves. The 30% arms limit still applies.
+- Feet are now placed on the floor and the hips lower until both legs reach, so wide steps bend the knees.
+- The user found the floor too crowded for house dancing: Auto went from 220 to 130 people (Max 150, Smooth 110, Battery 75), and everyone has their own space, about 1 m to the nearest neighbor instead of 60 cm at the tightest. The keenest dancers get the most.
+
+## 13. Your own demo track (2026-12-15)
+- The user wanted a commercial house track as the demo. The repo and image are public, so the track is not in them. Instead "Use as demo" (Listen back, after loading a recording) keeps the track in that browser only (IndexedDB key `demo`) and both demo buttons play it; "Back to built-in demo" undoes it.
+- It is set once per browser and per address. The built-in synth demo stays the default and the test reference. Idea still open: make it sound more like real house.
+- Mastered tracks sit at full scale and set off Clipping every few seconds, so level warnings are off for the user's own demo (Drop landed still shows). A file normalized to -16 LUFS gives none anyway.
+- Loading a track while another was still being scanned used to put the first one's marks on the second. Fixed (`loadN`).
+
+## 14. The floor keeps dancing (2026-12-15)
+- The user saw the crowd stop during live sets. Clipping froze them for about 2 s; losing the beat (breakdowns, blends, no kick) made them fade to nearly still until it was found again, and the stricter confidence in v1.2 made that likelier.
+- Once a beat has been found, the room runs on its own clock at that tempo (`club.lock`), steered to the tracker's beat when it is sure. With music but no clear beat people dance at 70%, and after about a minute just sway. No music still means no dancing.
+- Clipping is now a flinch: arms drop, feet keep going.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.
