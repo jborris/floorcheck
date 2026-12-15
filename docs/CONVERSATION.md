@@ -95,6 +95,25 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - The Crowd/Peak meters and camera buttons moved out of the video into a bar under it (`#under`), so a capture of the club shows only the room. In Club view the camera buttons move into the stage, because full screen only shows the stage, and move back on exit.
 - Level calls still pop up over the video in the normal page (Club view hides them). Offered to move them into the bar as well.
 
+## 11. Beat tracking for bass-heavy tracks (2026-12-14)
+- The user reported that bassline-heavy tracks confused the beat. Testing with a liquid drum & bass track (172 BPM) and a house track (125 BPM) showed the old tracker sure of the wrong answer: 115 BPM (2/3 speed) on the drum & bass track, and only 38% right on the house track. On test tones, rolling and acid basslines pulled it to 99–108 BPM.
+- The user asked for a comparison with essentia.js and aubio. Both were tested offline in scratch only, not added to the app: essentia.js is AGPL and analyses whole files, and aubio is GPL. essentia's methods kept the right tempo under busy basslines, and all three locked to half speed on drum & bass. None reliably told a deep kick from an off-beat bassline.
+- Floorcheck's own tracker was rebuilt on the published methods behind them, with no code copied:
+  - Onsets in five bands, each scaled to equal strength, so a loud bassline gets one vote.
+  - Tempo from the summed band autocorrelation, scored together with its 2x and 4x periods so the beat lines up with bars (Percival & Tzanetakis 2014).
+  - The beat is kept between 75 and 165 BPM, so drum & bass is followed at half time, which is how a crowd bounces to it.
+  - Phase from kick and snare onsets, also crediting the point halfway between beats. This picks the right half-time beat in two-step breakbeats.
+  - Confidence also needs the beat to land in the same place between estimates; otherwise the crowd keeps its own clock instead of following a wrong beat.
+- Results (share of half-second checks where the beat was right):
+  - House track: 38% → 96%.
+  - Drum & bass track: 0% → 64% at half time, 5% wrong; the loose intro now reads as unsure.
+  - Hip-hop test: now right; it was double speed.
+  - Deep kick or loud bass against an off-beat bassline: now right.
+  - Still wrong: rolling and acid 16th basslines louder than the kick. The tempo is now right there, but the beat lands on a sixteenth.
+  - The demo still reads 126 BPM with the same marks.
+- Below 95 BPM the readout shows both numbers ("86.0 / 172 BPM"), because half-time drum & bass and hip-hop look the same in the audio.
+- File scans now estimate every half second (2.1 s for the demo, was 1.2 s).
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.
