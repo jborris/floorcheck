@@ -139,6 +139,16 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 ## 15. The DJ looks like the user (2026-12-15)
 - Modelled from photos the user pointed to; the photos themselves are not in the project. Broad build, royal blue tee, jaw-length locs, rectangular glasses, salt-and-pepper goatee, silver chain, watch and bracelets, headphones round the neck.
 
+## 16. Moving through a recording (2026-12-15)
+- The user loaded a long mix and found no way to move through it: the timeline could be clicked, but nothing showed that. Now it can be tapped or dragged (the time shows while dragging), with -1 min / -10 s / +10 s / +1 min buttons and the arrow keys (Shift for a minute).
+- The timeline shows a loudness waveform. Recordings over 45 minutes are not decoded whole; for MP3s, 300 short samples are decoded instead (about 4 s for an 87-minute mix). Other long formats have no waveform but still scrub.
+- Seeking keeps the energy curve already drawn.
+
+## 17. Club view in a window, and a stream window (2026-12-15)
+- The user streams from the same computer, and Club view always took the whole screen, which made it hard to capture. Club view now fills the browser window; full screen is a separate button (or F). Leaving full screen returns to Club view in the window.
+- **Stream** opens a second 1280x720 window ("Floorcheck stream") holding only a canvas. Each finished frame (club, or visuals when they are on) is copied into it, so controls never show in the capture. While it is open the club renders at that window's shape and the main page letterboxes it.
+- `loop()` drives `frame()` from the main window; if that window stops getting frames because it is covered, the stream window's own animation loop takes over. If both are covered the browser may pause the picture.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.

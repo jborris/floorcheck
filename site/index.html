@@ -42,6 +42,7 @@ header .dim2{display:flex;align-items:center;gap:8px;min-height:44px;font-size:1
   <div class="sp"></div>
   <button id="bVis">Visuals <kbd>V</kbd></button>
   <button id="bClub">Club view <kbd>S</kbd></button>
+  <button id="bStream" aria-pressed="false" title="A second window with only the club in it, for OBS">Stream</button>
   <label class="dim2" title="Room light. Double-click for the default">Room light <input type="range" id="room" min="0" max="150" step="5"><output id="roomV"></output></label>
   <select id="qual" aria-label="Quality"><option value="auto">Auto</option><option value="smooth">Smooth</option><option value="max">Max visuals</option><option value="battery">Battery saver</option></select>
 </header>
@@ -66,10 +67,11 @@ header .dim2{display:flex;align-items:center;gap:8px;min-height:44px;font-size:1
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pri{background:var(--red);border-color:var(--red);color:#fff}
 #exitChip{position:absolute;top:14px;right:14px;display:none}
+body.club{overflow:hidden}body.streaming #club{object-fit:contain}
 body.club #stage{position:fixed;inset:0;height:100%;z-index:50}
 body.club #calls,body.club #empty{display:none}
 body.club #exitChip{display:block}
-/* full screen: cameras and Exit show when the mouse moves or the screen is tapped (body.ctl), then fade with the cursor */
+/* club view: cameras, Full screen and Exit show when the mouse moves or the screen is tapped (body.ctl), then fade with the cursor */
 body.club #views{position:absolute;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));max-width:none;justify-content:center;padding:0 12px;background:none}
 body.club #views button,#exitChip button,#visExit{min-height:44px;padding:0 14px;font-size:15px;background:rgba(18,13,22,.85)}body.club #views button[aria-pressed=true]{background:var(--ink)}
 body.club #views,body.club #exitChip,#visExit{transition:opacity .25s,visibility .25s}
@@ -88,7 +90,7 @@ body.club:not(.ctl) #stage,body:not(.ctl) #vis{cursor:none}
       <button id="eLive">Practice live</button>
     </div>
   </div>
-  <div id="exitChip"><button id="exitClub">Exit club view</button></div>
+  <div id="exitChip"><button id="fsClub">Full screen</button> <button id="exitClub">Exit club view</button></div>
 </section>
 <div id="under">
   <div id="hud">
@@ -101,9 +103,11 @@ body.club:not(.ctl) #stage,body:not(.ctl) #vis{cursor:none}
 
 <style>
 #panel h2{font-size:28px;margin-bottom:10px}
-.transport{display:flex;align-items:center;gap:12px;margin:14px 0 8px}
+.transport{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0 8px}
 #time{font-variant-numeric:tabular-nums;color:var(--dim);white-space:nowrap}
-.tl{min-height:86px;border-radius:10px;overflow:hidden;cursor:pointer;border:1px solid var(--line)}
+.tl canvas{touch-action:pan-y}
+@media(max-width:480px){#skips{flex-wrap:nowrap;width:100%;gap:6px}#skips button{flex:1;padding-inline:4px;white-space:nowrap}}
+.tl{min-height:96px;border-radius:10px;overflow:hidden;cursor:pointer;border:1px solid var(--line)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .chips button{min-height:36px;font-size:13px;padding:0 10px}.chips i{width:8px;height:8px;border-radius:50%;display:inline-block}
 #prog{display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--dim);font-size:14px}#prog .bar{flex:1;max-width:320px}
@@ -125,10 +129,12 @@ body.club:not(.ctl) #stage,body:not(.ctl) #vis{cursor:none}
       <span id="fname" class="dim">rekordbox or Serato recordings: WAV, AIFF, MP3, M4A</span>
     </div>
     <div id="prog" hidden><div class="bar"><i id="progI"></i></div><span id="progT">Listening ahead…</span></div>
-    <div class="transport"><button id="play" disabled>Play</button><span id="time">0:00 / 0:00</span></div>
-    <div class="fig tl"><canvas id="tl" aria-label="Set timeline with calls marked"></canvas></div>
+    <div class="transport"><button id="play" disabled>Play</button>
+      <span id="skips" class="row" role="group" aria-label="Move through the recording"><button data-s="-60" disabled aria-label="Back 1 minute">−1 min</button><button data-s="-10" disabled aria-label="Back 10 seconds">−10 s</button><button data-s="10" disabled aria-label="Forward 10 seconds">+10 s</button><button data-s="60" disabled aria-label="Forward 1 minute">+1 min</button></span>
+      <span id="time">0:00 / 0:00</span></div>
+    <div class="fig tl"><canvas id="tl" tabindex="0" role="slider" aria-label="Position in the recording" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas></div>
     <div id="chips" class="chips"></div>
-    <p class="note" id="backNote">Click a mark to jump to just before it. The built-in demo is synthesised in your browser: a groove, a breakdown, a drop, a hot track change and a clipped passage.</p>
+    <p class="note" id="backNote">Tap or drag the timeline to move through a recording. Click a mark to jump to just before it. The built-in demo is synthesised in your browser: a groove, a breakdown, a drop, a hot track change and a clipped passage.</p>
   </div>
   <div id="pLive" hidden>
     <h2>Practice live</h2>
@@ -155,11 +161,13 @@ body.club:not(.ctl) #stage,body:not(.ctl) #vis{cursor:none}
 <section class="band" id="help">
   <div><h3>Keys</h3><dl>
     <dt><kbd>V</kbd></dt><dd>Visuals full screen; <kbd>1</kbd>–<kbd>7</kbd> pick a style</dd>
-    <dt><kbd>S</kbd></dt><dd>Club view. Move the mouse or tap for cameras and Exit; <kbd>1</kbd>–<kbd>5</kbd> pick a camera</dd>
+    <dt><kbd>S</kbd></dt><dd>Club view, filling this window. Move the mouse or tap for cameras and Exit; <kbd>1</kbd>–<kbd>5</kbd> pick a camera</dd>
+    <dt><kbd>F</kbd></dt><dd>Club view full screen, on and off</dd>
     <dt><kbd>6</kbd></dt><dd>Cycle between cameras every 12 seconds</dd>
     <dt><kbd>Space</kbd></dt><dd>Play or pause a recording</dd>
-    <dt><kbd>Esc</kbd></dt><dd>Leave full screen</dd></dl></div>
-  <div><h3>What it calls</h3><p>Clipping, high level, a new track coming in 4 dB or more hotter, levels close to the ceiling, and drops landing. It doesn't judge timing or track choice, and it keeps quiet when it isn't sure.</p><p>To stream, open club view in its own window and capture that window in OBS.</p></div>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Back or forward 10 seconds; with <kbd>Shift</kbd>, 1 minute</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Leave full screen, then club view</dd></dl></div>
+  <div><h3>What it calls</h3><p>Clipping, high level, a new track coming in 4 dB or more hotter, levels close to the ceiling, and drops landing. It doesn't judge timing or track choice, and it keeps quiet when it isn't sure.</p><p>To stream, press Stream and capture the window called “Floorcheck stream” in OBS. Change cameras here and they change there. Take the sound from your mixer or computer, and don't cover both windows completely, or the browser may pause the picture.</p></div>
   <div><h3>Your audio</h3><p>Everything is analysed inside this tab. Nothing is uploaded and there's no account.</p></div>
 </section>
 
@@ -374,7 +382,7 @@ async function analyseBuffer(buf,onProg,levels=true){
 let loadN=0;   // a newer load cancels the scan of the one before
 async function loadFile(file,name,isDemo){
   const id=++loadN;
-  curFile=null;demoBtns();club.lock=false;club.lostT=0;const mine=!!(isDemo&&myDemo);   // mastered tracks sit at full scale: no level warnings on the user's own demo
+  curFile=null;wave=null;scrub=null;demoBtns();club.lock=false;club.lostT=0;const mine=!!(isDemo&&myDemo);   // mastered tracks sit at full scale: no level warnings on the user's own demo
   ensureAC();AC.resume();stopLive();setMode('back');
   if(audio.src)URL.revokeObjectURL(audio.src);
   fileName=name||file.name||'Recording';$('#fname').textContent=fileName;$('#empty').hidden=true;
@@ -384,12 +392,13 @@ async function loadFile(file,name,isDemo){
   catch(e){if(id!==loadN)return;note('Can’t play that file','Try WAV, AIFF, MP3 or M4A');$('#fname').textContent='That file couldn’t be opened.';return}
   if(id!==loadN)return;
   if(!isDemo)curFile=file;demoBtns();
-  fileDur=audio.duration;$('#play').disabled=false;updTime();drawTL();
+  fileDur=audio.duration;$('#play').disabled=false;document.querySelectorAll('#skips button').forEach(b=>b.disabled=false);updTime();drawTL();
   audio.play().catch(()=>{});
-  if(fileDur>45*60){$('#backNote').textContent='Long recording: calls will be marked on the timeline as it plays.';return}
+  if(fileDur>45*60){$('#backNote').textContent='Long recording: calls will be marked on the timeline as it plays.';waveLong(file,id);return}
   $('#prog').hidden=false;$('#progT').textContent='Listening ahead…';
   try{
     const ab=await file.arrayBuffer(),buf=await AC.decodeAudioData(ab);if(id!==loadN)return;
+    waveAdd(buf,0,1);drawTL();
     const det=await analyseBuffer(buf,p=>{if(id!==loadN)return false;$('#progI').style.width=(p*100).toFixed(1)+'%';$('#progT').textContent='Listening ahead… '+Math.round(p*100)+'%'},!mine);
     if(id!==loadN)return;
     fileDet=det;fileMarks=det.calls.slice();if(!rt.levels)fileMarks=fileMarks.filter(m=>m.type==='drop');rt.silent=true;lastT=audio.currentTime;
@@ -403,31 +412,55 @@ document.addEventListener('dragover',e=>e.preventDefault());
 document.addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&/audio|video/.test(f.type))loadFile(f)});
 function togglePlay(){if(!fileDur)return;ensureAC();AC.resume();if(audio.paused){if(liveOn)stopLive();srcKind='file';audio.play().catch(()=>{})}else audio.pause()}
 $('#play').onclick=togglePlay;
-function seek(t,play){if(!fileDur)return;audio.currentTime=clamp(t,0,fileDur-.1);if(play&&audio.paused)togglePlay()}
+const skip=d=>seek(audio.currentTime+d);
+$('#skips').onclick=e=>{const b=e.target.closest('button');if(b){skip(+b.dataset.s);b.blur()}};
+function seek(t,play){if(!fileDur)return;audio.currentTime=clamp(t,0,fileDur-.1);if(play&&audio.paused)togglePlay();updTime();drawTL()}
 audio.onplay=()=>{$('#play').textContent='Pause'};
 audio.onpause=()=>{$('#play').textContent='Play'};
-audio.onseeked=()=>{lastT=audio.currentTime;rt.reset();BT&&BT.reset()};
-function updTime(){$('#time').textContent=fmt(audio.currentTime)+' / '+fmt(fileDur)}
+audio.onseeked=()=>{lastT=audio.currentTime;const c=rt.curve;rt.reset();rt.curve=c;   // keep what has been drawn so far
+  BT&&BT.reset()};
+function updTime(){const t=scrub??audio.currentTime,a=fmt(t)+' / '+fmt(fileDur);$('#time').textContent=a;tl.setAttribute('aria-valuemax',Math.round(fileDur));tl.setAttribute('aria-valuenow',Math.round(t));tl.setAttribute('aria-valuetext',a)}
 function renderChips(){
   $('#chips').innerHTML=fileMarks.slice().sort((a,b)=>a.t-b.t).map(m=>`<button data-t="${m.t}"><i style="background:${COL[m.type]}"></i>${fmt(m.t)} · ${esc(m.title)}</button>`).join('');
 }
 $('#chips').onclick=e=>{const b=e.target.closest('button');if(b)seek(+b.dataset.t-4,true)};
 
 /* timeline */
-const tl=$('#tl');let tlK=1;
+const tl=$('#tl');let tlK=1,scrub=null,wave=null;   // scrub: where the finger is while dragging
 new ResizeObserver(()=>{const r=tl.getBoundingClientRect();tlK=Math.min(devicePixelRatio||1,2);tl.width=Math.max(1,r.width*tlK|0);tl.height=Math.max(1,r.height*tlK|0);drawTL()}).observe(tl);
 function drawTL(){
   const x=tl.getContext('2d'),W=tl.width,H=tl.height,k=tlK;
   x.fillStyle='#1b1420';x.fillRect(0,0,W,H);
   if(!fileDur){x.fillStyle='#ad9fb3';x.font=`${14*k}px Archivo`;x.fillText('Load a recording to see its timeline',14*k,H/2+5*k);return}
   const cur=(fileDet||rt).curve,top=20*k,bh=H-top-4*k;
+  const at=scrub??audio.currentTime,ph=at/fileDur*W;
+  if(wave){const st=3*k,n=Math.floor(W/st);for(let i=0;i<n;i++){let v=0;for(let j=Math.floor(i/n*WN),e=Math.max(j+1,Math.floor((i+1)/n*WN));j<e;j++)v=Math.max(v,wave[j]);   // loudness of the recording; the part already played is brighter
+    if(v>0){const h=Math.max(k,v*bh);x.fillStyle=i*st<ph?'#8b78a8':'#4a3d57';x.fillRect(i*st,H-4*k-h,2*k,h)}}}
   x.beginPath();x.moveTo(0,H);let lx=0;
   for(let i=0;i<cur.length;i++){if(cur[i]==null)continue;lx=i/fileDur*W;x.lineTo(lx,H-4*k-cur[i]*bh)}
   x.lineTo(lx,H);x.closePath();x.fillStyle='rgba(71,194,177,.28)';x.fill();
   for(const m of fileMarks){const px=m.t/fileDur*W;x.fillStyle=COL[m.type];x.fillRect(px-k,top-4*k,2*k,H);x.beginPath();x.arc(px,10*k,5*k,0,7);x.fill()}
-  const ph=audio.currentTime/fileDur*W;x.fillStyle='#f4eef6';x.fillRect(ph-k,0,2*k,H);
+  x.fillStyle='#f4eef6';x.fillRect(ph-k,0,2*k,H);
+  if(scrub!=null){x.font=`600 ${14*k}px Archivo`;const s=fmt(at),w=x.measureText(s).width+14*k,bx=clamp(ph-w/2,0,W-w);x.beginPath();x.rect(bx,0,w,22*k);x.fill();x.fillStyle='#1b1420';x.fillText(s,bx+7*k,16*k)}
 }
-tl.onclick=e=>{if(!fileDur)return;const r=tl.getBoundingClientRect(),px=e.clientX-r.left;const m=fileMarks.find(m=>Math.abs(m.t/fileDur*r.width-px)<10);seek(m?m.t-4:px/r.width*fileDur,true)};
+// waveform: WN loudness steps across the whole recording
+const WN=1200;
+function waveAdd(buf,f0,f1){   // fill the share f0..f1 of the timeline from a decoded buffer
+  wave=wave||new Float32Array(WN);const L=buf.getChannelData(0),a=Math.round(f0*WN),b=Math.max(a+1,Math.round(f1*WN));
+  for(let i=a;i<b&&i<WN;i++){const s=Math.floor((i-a)/(b-a)*L.length),e=Math.floor((i+1-a)/(b-a)*L.length),st=Math.max(1,(e-s)/4000|0);let q=0,n=0;for(let j=s;j<e;j+=st){q+=L[j]*L[j];n++}
+    wave[i]=clamp((10*Math.log10(q/Math.max(1,n)+1e-9)+36)/30)}}
+async function waveLong(file,id){   // a long MP3 is too big to decode whole: decode a second or two from each of 300 spots and keep only the loudness
+  if(!/mpeg|mp3/i.test(file.type+(file.name||'')))return;
+  try{const h=new Uint8Array(await file.slice(0,10).arrayBuffer()),S=h[0]===73&&h[1]===68&&h[2]===51?10+(h[6]<<21|h[7]<<14|h[8]<<7|h[9]):0,N=file.size-S,step=N/300,take=Math.min(step,6e4);
+    for(let o=0;o<N;o+=step){if(id!==loadN)return;
+      try{const buf=await AC.decodeAudioData(await file.slice(S+Math.floor(o),S+Math.floor(o+take)).arrayBuffer());if(id!==loadN)return;waveAdd(buf,o/N,Math.min(1,(o+step)/N));drawTL()}catch(e){}
+      await new Promise(r=>setTimeout(r,5))}}catch(e){}}
+// drag anywhere on the timeline to move through the recording; a tap jumps there, or to just before a mark
+{let x0=0,moved=false;const tAt=e=>{const r=tl.getBoundingClientRect();return clamp((e.clientX-r.left)/r.width)*fileDur};
+  tl.onpointerdown=e=>{if(!fileDur||e.button)return;x0=e.clientX;moved=false;scrub=tAt(e);tl.setPointerCapture(e.pointerId);updTime();drawTL()};
+  tl.onpointermove=e=>{if(scrub==null)return;if(Math.abs(e.clientX-x0)>5)moved=true;scrub=tAt(e);updTime();drawTL()};
+  tl.onpointerup=e=>{if(scrub==null)return;const t=scrub,w=tl.getBoundingClientRect().width,m=!moved&&fileMarks.filter(m=>Math.abs(m.t-t)/fileDur*w<10).sort((a,b)=>Math.abs(a.t-t)-Math.abs(b.t-t))[0];scrub=null;seek(m?m.t-4:t,!moved);tl.blur()};
+  tl.onpointercancel=()=>{scrub=null;if(fileDur){updTime();drawTL()}}}
 
 /* ---------- demo set, synthesised offline ---------- */
 async function makeDemo(){
@@ -533,6 +566,7 @@ function sizeVis(){const k=Math.min(devicePixelRatio||1,2);visC.width=visB.width
 function hint(t){$('#visHint').textContent=t;$('#visHint').style.opacity=1;hintT=performance.now()}
 function setStyle(n){vStyle=n;store.set('vstyle',n);visS.p=[];hint(`${n+1} · ${VN[n]}  —  1–7 change style · V or Esc to leave`)}
 function toggleVis(on=!visOn){
+  if(on&&document.fullscreenElement){document.exitFullscreen().then(()=>toggleVis(true),()=>{});return}   // let the club leave full screen first, or its exit would close the visuals
   visOn=on;$('#vis').hidden=!on;
   if(on){if(document.body.classList.contains('club'))toggleClub(false);sizeVis();setStyle(vStyle);$('#vis').requestFullscreen?.().catch(()=>{})}
   else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
@@ -766,8 +800,9 @@ if(R){
   for(const k of[0,1]){const t=rig['th'+k]=O(rig.hips);t.position.x=k?.085:-.085;t.rotation.order='ZXY';rig['ft'+k]=O(rig['sh'+k]=O(t,-L1),-L2);
     const a=rig['ua'+k]=O(rig.chest,.502);a.rotation.order='YXZ';rig['fa'+k]=O(a,-.28)}
 }
-const stage=$('#stage');
-function doResize(){if(!R)return;const r=$('#club').getBoundingClientRect();R.setSize(r.width,r.height,false);cam.aspect=r.width/Math.max(1,r.height);cam.updateProjectionMatrix()}
+const stage=$('#stage');let SW=null,swC=null,swX=null;   // stream window, its canvas and context
+function doResize(){if(!R)return;const r=SW&&!SW.closed&&SW.innerWidth>50?{width:SW.innerWidth,height:SW.innerHeight}:$('#club').getBoundingClientRect();   // while streaming, the picture takes the stream window's shape
+  R.setSize(r.width,r.height,false);cam.aspect=r.width/Math.max(1,r.height);cam.updateProjectionMatrix()}
 new ResizeObserver(doResize).observe(stage);
 function setQ(k){Q={...QS[k],k};crowdN=Math.min(Q.n,P.length||Q.n);if(R)R.setPixelRatio(Math.min(devicePixelRatio||1,Q.pr));doResize();store.set('qual',k)}
 $('#qual').value=store.get('qual','auto');if(!QS[$('#qual').value])$('#qual').value='auto';setQ($('#qual').value);
@@ -960,12 +995,31 @@ kv('logo').then(b=>b&&setLogo(b,false)).catch(()=>{});
 /* ---------- club view ---------- */
 function toggleClub(on=!document.body.classList.contains('club')){
   document.body.classList.toggle('club',on);
-  (on?stage:$('#under')).append($('#views'));   // full screen shows only the stage, so the camera buttons travel with it
-  if(on){if(visOn)toggleVis(false);stage.requestFullscreen?.().catch(()=>{});viewT=0;showCtl();note('Club view','1–5 cameras · 6 cycles · S or Esc to leave')}
+  (on?stage:$('#under')).append($('#views'));   // club view shows only the stage, so the camera buttons travel with it
+  if(on){if(visOn)toggleVis(false);viewT=0;showCtl()}
   else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
 }
 $('#bClub').onclick=()=>toggleClub();$('#exitClub').onclick=e=>{e.stopPropagation();toggleClub(false)};
-// full-screen controls: any real mouse movement or a tap shows them for 3 s, longer while the mouse rests on a button
+// club view fills the browser window, which any capture program can pick up; full screen is a separate choice
+function clubFull(){if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});return}if(!document.body.classList.contains('club'))toggleClub(true);stage.requestFullscreen?.().catch(()=>{})}
+$('#fsClub').onclick=e=>{e.stopPropagation();clubFull()};if(!stage.requestFullscreen)$('#fsClub').hidden=true;
+// stream window: a copy of each finished frame in a window with nothing else in it, so the controls stay off the stream
+function streamEnd(){if(!SW)return;const w=SW;SW=swC=swX=null;if(!w.closed)w.close();document.body.classList.remove('streaming');$('#bStream').setAttribute('aria-pressed','false');doResize()}
+function streamOpen(){
+  if(SW&&!SW.closed){streamEnd();return}
+  const w=window.open('','floorcheckStream','popup,width=1280,height=720');if(!w){note('Stream window blocked','Allow pop-ups for this site, then try again');return}
+  const d=w.document;d.title='Floorcheck stream';d.body.innerHTML='';d.body.style.cssText='margin:0;background:#07040a;overflow:hidden';
+  swC=d.createElement('canvas');swC.style.cssText='display:block;width:100vw;height:100vh';d.body.append(swC);swX=swC.getContext('2d',{alpha:false});SW=w;setTimeout(()=>{if(SW===w&&!w.closed&&w.innerWidth)w.resizeBy(1280-w.innerWidth,720-w.innerHeight)},300);   // a 16:9 picture whatever the browser's own bars take
+  w.onresize=doResize;w.onkeydown=e=>{if(/^([1-6]| |Arrow(Left|Right))$/.test(e.key))onKey(e)};
+  const tick=()=>{if(SW!==w||w.closed)return;w.requestAnimationFrame(tick);if(performance.now()-mainAt>250)frame(performance.now())};w.requestAnimationFrame(tick);   // carries on when this window covers the main one
+  document.body.classList.add('streaming');$('#bStream').setAttribute('aria-pressed','true');doResize()}
+function streamDraw(){
+  if(SW.closed){streamEnd();return}
+  const k=Math.min(SW.devicePixelRatio||1,2),W=Math.round(SW.innerWidth*k),H=Math.round(SW.innerHeight*k),c=visOn?visC:$('#club');if(!W||!H||!c.width||!c.height)return;
+  if(swC.width!==W||swC.height!==H){swC.width=W;swC.height=H}
+  const z=Math.max(W/c.width,H/c.height);swX.drawImage(c,(W-c.width*z)/2,(H-c.height*z)/2,c.width*z,c.height*z)}
+$('#bStream').onclick=e=>{streamOpen();e.currentTarget.blur()};addEventListener('pagehide',streamEnd);
+// on-screen controls: any real mouse movement or a tap shows them for 3 s, longer while the mouse rests on a button
 let ctlT=0,ctlX=-1,ctlY=-1,ctlMouse=false;
 function showCtl(){document.body.classList.add('ctl');clearTimeout(ctlT);ctlT=setTimeout(()=>{if(ctlMouse&&document.querySelector('#views:hover,#exitChip:hover,#visExit:hover'))showCtl();else document.body.classList.remove('ctl')},3000)}
 addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||(e.screenX===ctlX&&e.screenY===ctlY))return;ctlX=e.screenX;ctlY=e.screenY;ctlMouse=true;showCtl()});
@@ -980,27 +1034,30 @@ function keepAwake(want,now){
   if(wake||wakeBusy||now<wakeNext||document.visibilityState!=='visible')return;
   wakeBusy=true;navigator.wakeLock.request('screen').then(l=>{wake=l;l.addEventListener('release',()=>{if(wake===l)wake=null})},()=>{wakeNext=now+15000}).then(()=>{wakeBusy=false});
 }
-document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement){if(document.body.classList.contains('club'))toggleClub(false);if(visOn)toggleVis(false)}});
+document.addEventListener('fullscreenchange',()=>{const fs=!!document.fullscreenElement;$('#fsClub').textContent=fs?'Leave full screen':'Full screen';if(!fs&&visOn)toggleVis(false)});
 
 /* ---------- keys ---------- */
-addEventListener('keydown',e=>{
+addEventListener('keydown',onKey);
+function onKey(e){
   if(e.target.closest('input,select,textarea')||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
-  if(k==='v')toggleVis();else if(k==='s')toggleClub();
+  if(k==='v')toggleVis();else if(k==='s')toggleClub();else if(k==='f')clubFull();
   else if(k===' '&&fileDur&&!liveOn){e.preventDefault();togglePlay()}
+  else if((k==='arrowleft'||k==='arrowright')&&fileDur&&!liveOn){e.preventDefault();skip((k==='arrowleft'?-1:1)*(e.shiftKey?60:10))}
   else if(k==='escape'){if(visOn)toggleVis(false);if(document.body.classList.contains('club'))toggleClub(false)}
   else if(/^[1-7]$/.test(k)){const n=+k-1;if(visOn)setStyle(n);else if(n<5)setView(VK[n],true);else if(n===5)setCycle(!cycle)}
-});
+}
 
 /* ---------- main loop ---------- */
 const td=new Float32Array(2048),tdB=new Float32Array(2048),fd=new Uint8Array(1024);
 const A={f:fd,w:td,e:0,fl:0,t:0,dt:0,beat:false};
 let prev=performance.now(),acc=0,hudT=0,tlT=0,hudPk=-90,fpsN=0,fpsT=0;
 club.hue=0;
+let mainAt=0;
+function loop(now){requestAnimationFrame(loop);mainAt=performance.now();frame(now)}
 function frame(now){
-  requestAnimationFrame(frame);
   if(Q.cap&&now-prev<1000/31)return;
-  const dt=Math.min(.1,(now-prev)/1000);prev=now;clock+=dt;const t=now/1000;
+  const dt=clamp((now-prev)/1000,0,.1);prev=now;clock+=dt;const t=now/1000;
   const playing=liveOn||(srcKind==='file'&&!audio.paused&&fileDur>0);
   A.beat=false;
   if(AC&&playing){
@@ -1031,6 +1088,7 @@ function frame(now){
   A.e=club.E;A.fl=RM?club.fl*.3:club.fl;A.t=t;A.dt=dt;
   upd3D(dt,t,playing);
   if(visOn){drawVis(visBX,visB.width,visB.height,vStyle,A,visS);compose(visX,visC.width,visC.height,visB);if(now-hintT>3000)$('#visHint').style.opacity=0}
+  if(SW)streamDraw();
   if(now-hudT>100){hudT=now;keepAwake(playing||visOn||document.body.classList.contains('club'),now);
     $('#eBar').style.width=pct(club.E);$('#eNum').textContent=pct(club.E);
     const p=playing?hudPk:-90;$('#lBar').style.width=(clamp((p+48)/48)*100)+'%';$('#lBar').style.background=p>-1?'var(--red)':p>-6?'var(--amber)':'var(--teal)';
@@ -1041,7 +1099,7 @@ function frame(now){
   if(fileDur&&now-tlT>200){tlT=now;updTime();drawTL()}
   fpsN++;fpsT+=dt;if(fpsT>3){const fps=fpsN/fpsT;fpsN=0;fpsT=0;if(Q.k==='auto'&&!Q.down&&fps<38&&R){Q.down=1;Q.lasers=0;crowdN=Math.min(100,crowdN);R.setPixelRatio(1);doResize()}}
 }
-requestAnimationFrame(frame);
+requestAnimationFrame(loop);
 }
 </script>
 </body></html>
