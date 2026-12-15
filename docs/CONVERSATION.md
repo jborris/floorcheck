@@ -136,6 +136,9 @@ The user created the empty repo `jborris/floorcheck`; Claude pushed the project 
 - Once a beat has been found, the room runs on its own clock at that tempo (`club.lock`), steered to the tracker's beat when it is sure. With music but no clear beat people dance at 70%, and after about a minute just sway. No music still means no dancing.
 - Clipping is now a flinch: arms drop, feet keep going.
 
+## 15. The DJ looks like the user (2026-12-15)
+- Modelled from photos the user pointed to; the photos themselves are not in the project. Broad build, royal blue tee, jaw-length locs, rectangular glasses, salt-and-pepper goatee, silver chain, watch and bracelets, headphones round the neck.
+
 ## Open ideas
 - Party mode (phones react via QR) would need a small shared backend.
 - Optional: confirm the GHCR build ran green and the Cosmos URL works with live input.

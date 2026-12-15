@@ -670,21 +670,50 @@ if(R){
       bob:join(cap(.017,.062,-.05,-.11,.018),loft([[.06,.07,.05,.045],[0,.096,.068,.04],[-.06,.102,.068,.04],[-.1,.097,.058,.042],[-.115,.07,.04,.042]],12)),
       bun:join(cap(.009,.072,.008,-.085,.01),sph(.043,.04,.04,0,.085,.1,undefined,9,7)),
       afro:cap(.05,.07,-.02,-.085,.05),
+      // locs (the DJ's): parted on top, swept to the sides and hanging to the jaw, leaving the face open
+      locs:(()=>{const g=[cap(.009,.078,.0,-.09,.01)],jit=i=>(Math.sin(i*12.9898)*43758.5453%1+1)%1-.5;
+        for(let L=0;L<2;L++)for(let i=0,n=L?28:38;i<n;i++){const j=jit(i+L*50),a=(L?62:50)+i/(n-1)*(L?236:260)+j*5,w=a*Math.PI/180,w0=w<Math.PI?w*(.35+.65*Math.min(1,w/2.2)):2*Math.PI-(2*Math.PI-w)*(.35+.65*Math.min(1,(2*Math.PI-w)/2.2)),
+            end=-.07-.055*jit(i+9+L*31)-(Math.abs(w-Math.PI)<1?.022:0),o=L?.004:.013,pt=(y,k,out,t)=>new THREE.Vector3(Math.sin(t)*(.076*k+out),y,.003-Math.cos(t)*(.094*k+out));
+          const c=new THREE.CatmullRomCurve3([pt(.118,.3,0,w0),pt(.107,.72,.004,w0+(w-w0)*.35),pt(.07,.98,o,w0+(w-w0)*.8),pt(.015,1,o+.005,w),pt(-.04,.97,o+.007+j*.005,w+j*.16),pt(end,.94,o+.004+j*.02,w+j*.3)]);
+          const t=new THREE.TubeGeometry(c,11,.0064+.0016*jit(i+5),6),b=.8+.5*Math.abs(jit(i+77));g.push(tint(t,[b,b,b]));const e=c.getPoint(1);g.push(sph(.0064,.008,.0064,e.x,e.y,e.z,[b,b,b],6,4))}
+        return join(...g)})(),
       hat:join(cap(.016,.05,.02,-.05,.016),(()=>{const b=loft([[-.004,.066,.07],[.004,.064,.068]],14);b.rotateX(-.12);b.translate(0,.05,-.11);return b})())};
     for(const k in hair)GEO['hair_'+k]=hair[k].translate(0,.2,0)}
   const cloth=(c,o={})=>std(c,{vertexColors:true,metalness:0,...o}),L1=.41,L2=.36;
-  const djShirt=cloth(0x2b2431),djSkin=cloth(0xb98c5e,{roughness:.6}),djPants=cloth(0x15141a);
+  // the DJ: a broad build in a royal blue tee, locs, rectangular glasses, a salt-and-pepper goatee, a silver chain, headphones round the neck
+  const djShirt=cloth(0x2c6cc9),djSkin=cloth(0x9d6641,{roughness:.6}),djPants=cloth(0x1b1d24);
   const dj=new THREE.Group();dj.position.set(0,.8,-6.35);dj.rotation.y=Math.PI;S3.add(dj);
   const put=(g,m,par,x=0,y=0,z=0)=>{const o=new THREE.Mesh(GEO[g],m);o.position.set(x,y,z);par.add(o);return o};
   both(s=>{put('thigh',djPants,dj,s*.09,.84);put('shin',djPants,dj,s*.09,.84-L1);put('shoe',cloth(0xd8d4cc),dj,s*.09,.07)});
   put('pelvis',djPants,dj,0,.84);
-  const djB=new THREE.Group();djB.position.y=.84;djB.rotation.x=-.12;dj.add(djB);put('torsoM',djShirt,djB).scale.set(1.04,1,1.04);   // leaning over the decks
+  const djB=new THREE.Group();djB.position.y=.84;djB.rotation.x=-.12;dj.add(djB);put('torsoM',djShirt,djB).scale.set(1.15,1,1.17);   // leaning over the decks
   djHead=new THREE.Group();djHead.position.y=DJH-.84;djB.add(djHead);
-  put('head',djSkin,djHead);put('hair_crop',cloth(0x1a1210,{roughness:.9}),djHead);
-  const hpM=std(0x111111),hp=new THREE.Mesh(new THREE.TorusGeometry(.1,.011,8,24,Math.PI),hpM);hp.scale.y=1.36;hp.position.set(0,.2,.012);djHead.add(hp);
-  both(s=>{const c=new THREE.Mesh(new THREE.CylinderGeometry(.036,.036,.03,16),hpM);c.rotation.z=Math.PI/2;c.position.set(s*.092,.197,.012);djHead.add(c)});
-  [armL,armR]=both(s=>{const a=new THREE.Group();a.rotation.order='YXZ';a.position.set(s*.215,.515,0);put('upper',djSkin,a);put('sleeve',djShirt,a);
-    const f=new THREE.Group();f.position.y=-.28;a.add(f);put('fore',djSkin,f);put('hand',djSkin,f);djB.add(a);return{a,f,s}});
+  const face=new THREE.Group();face.scale.set(1.17,1.01,1.07);djHead.add(face);
+  put('head',djSkin,face);put('hair_locs',cloth(0x17110f,{roughness:.95}),face);
+  const add=(g,m,par)=>{const o=new THREE.Mesh(g,m);par.add(o);return o},bx=(w,h,d,x,y,z,ry=0)=>{const g=new THREE.BoxGeometry(w,h,d);g.rotateY(ry);g.translate(x,y,z);return tint(g)};
+  // goatee: a mustache, its two sides and a chin beard made of short tufts, dark to silver
+  {const g=[],dk=[.2,.17,.15],gr=k=>{const v=.11+.68*k*k;return[v,v*.97,v*.94]},rn=i=>((Math.sin(i*78.233)*43758.5453)%1+1)%1;
+    const tuft=(x,y,z,len,k,tx=0,tz=0)=>{const c=new THREE.CylinderGeometry(.0034,.0017,len,5);c.translate(0,-len/2,0);c.rotateZ(tx);c.rotateX(tz);c.translate(x,y,z);g.push(tint(c,gr(k)))};
+    both(s=>{for(let i=0;i<13;i++){const u=i/12;tuft(s*(.002+.026*u),-.0455-.008*u*u,-.0945+.011*u,.013+.004*u,.1+.45*rn(i+(s>0?20:0)),s*.5,0)}
+      for(let i=0;i<9;i++)tuft(s*(.0265+.004*rn(i)),-.055-.0048*i,-.0845+.0013*i,.013,.2+.5*rn(i+40+s),s*.05)});
+    both(s=>g.push(sph(.0195,.0052,.006,s*.032,.0295,-.0862,[.06,.05,.045],8,5)));   // fuller brows
+    g.push(sph(.03,.02,.02,0,-.106,-.064,[.13,.125,.12],10,6));
+    for(let i=0;i<5;i++)tuft((i-2)*.0035,-.075,-.0885,.014,.15+.4*rn(i+60));
+    for(let r=0;r<5;r++)for(let i=0,n=17;i<n;i++){const u=i/(n-1)*2-1,q=rn(r*13+i);tuft(u*(.032-.003*r),-.087-.0075*r-.004*q,-.086+.019*u*u+.006*r,.017+.01*q+.006*(1-u*u),.3+.13*r+.45*rn(r*31+i*7),u*.12+.25*(rn(i*5+r)-.5),.1)}
+    add(join(...g),cloth(0xffffff,{roughness:.95}),face).position.y=.2}
+  // dark rectangular glasses
+  {const g=[];both(s=>{const x=s*.0325,y=.007,z=-.1005,w=.047,h=.027,t=.0034;g.push(bx(w,t*1.35,.004,x,y+h/2,z),bx(w,t,.004,x,y-h/2,z),bx(t,h,.004,x-w/2,y,z),bx(t,h,.004,x+w/2,y,z),bx(.0035,.0075,.108,s*.0705,y+.008,-.05,-s*.27))});
+    g.push(bx(.02,.0036,.004,0,.0135,-.1015));add(join(...g),std(0x0b0b0e,{roughness:.35}),face).position.y=.2;
+    both(s=>{const l=add(new THREE.PlaneGeometry(.044,.025),new THREE.MeshBasicMaterial({color:0xcfe4ff,transparent:true,opacity:.1,depthWrite:false,side:THREE.DoubleSide}),face);l.position.set(s*.0325,.207,-.1005)})}
+  // silver chain, and headphones resting round the neck
+  const slv=std(0xd4d7dc,{metalness:.75,roughness:.28});{const n=34,g=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2,f=(1-Math.cos(a))/2,l=new THREE.TorusGeometry(.0078,.0026,5,8);l.scale(1.25,1,1);l.rotateX(i%2?1.2:.35);l.rotateY(-a);l.translate(Math.sin(a)*.094,.604-.05*f,.012+Math.cos(a)*(.07+.028*f));g.push(tint(l))}add(join(...g),slv,djB)}
+  const hpM=std(0x131316,{roughness:.5}),hp=add(new THREE.TorusGeometry(.112,.0105,8,24,Math.PI),hpM,djB);hp.rotation.x=Math.PI/2-.12;hp.position.set(0,.607,.0);
+  both(s=>{const c=add(new THREE.CylinderGeometry(.04,.043,.032,18),hpM,djB);c.rotation.set(1.25,0,s*.5);c.position.set(s*.112,.578,-.052);const r=add(new THREE.TorusGeometry(.03,.003,6,18),slv,djB);r.position.set(s*.117,.583,-.07);r.rotation.set(-.32,s*.5,0)});
+  [armL,armR]=both(s=>{const a=new THREE.Group();a.rotation.order='YXZ';a.position.set(s*.232,.515,0);a.scale.set(1.13,1,1.13);put('upper',djSkin,a);put('sleeve',djShirt,a);
+    const f=new THREE.Group();f.position.y=-.28;a.add(f);put('fore',djSkin,f);put('hand',djSkin,f);djB.add(a);
+    const ring=(y,r,t,m)=>{const o=add(new THREE.TorusGeometry(r,t,6,20),m,f);o.rotation.x=Math.PI/2;o.position.y=y};   // watch on one wrist, silver bracelets on the other
+    if(s<0){ring(-.212,.0285,.0065,hpM);const w=add(new THREE.CylinderGeometry(.015,.015,.008,16),slv,f);w.rotation.z=Math.PI/2;w.position.set(s*.034,-.212,0)}else{ring(-.2,.032,.0035,slv);ring(-.213,.031,.0028,slv)}
+    return{a,f,s}});
   cones=[];[-5.4,5.4].forEach(x=>{box(1.3,2.4,1.1,std(0x0c0a0e),x,2,-6.2);[2.6,1.5].forEach(y=>{const c=new THREE.Mesh(new THREE.CircleGeometry(.4,24),std(0x1f1b24,{roughness:.9}));c.position.set(x,y,-5.64);S3.add(c);cones.push(c)})});
   const tm=std(0x333038,{metalness:.8,roughness:.4});[-3,3].forEach(z=>box(16,.15,.15,tm,0,7,z));
   tex=new THREE.CanvasTexture(ledC);const led=new THREE.Mesh(new THREE.PlaneGeometry(13,6.5),new THREE.MeshBasicMaterial({map:tex}));led.position.set(0,4.6,-9.0);S3.add(led);
